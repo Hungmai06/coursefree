@@ -44,29 +44,43 @@ import {
 import { AdminMediaTab } from '@/components/admin/AdminMediaTab';
 import { formatVnd } from '@/lib/utils';
 
-const AI_PROMPT_TEMPLATE = `Bạn là AI chuyên phân tích cấu trúc khóa học.
+const AI_PROMPT_TEMPLATE = `Bạn là AI chuyên phân tích và sắp xếp cấu trúc khóa học.
 
-Đầu vào là danh sách chương, thư mục, bài học hoặc văn bản tự do.
+Đầu vào là danh sách chương, thư mục, bài học, danh sách file Google Drive hoặc văn bản tự do.
 
 Hãy chuyển đổi thành JSON theo các quy tắc sau:
 
-- Mỗi node gồm:
+1. Cấu trúc mỗi node:
   - type: "chapter", "folder" hoặc "lesson"
-  - title: tên chương/thư mục/bài học
-  - url: chỉ có ở lesson (nếu có link)
-  - children: mảng các node con (nếu là chapter hoặc folder)
+  - title: tên chương/thư mục/bài học (làm sạch tên, giữ số thứ tự bài học rõ ràng, bỏ phần mở rộng file dư thừa như .mp4 nếu là video bài giảng)
+  - url: chỉ có ở lesson (nếu có link; nếu không có link thì bỏ trường url)
+  - children: mảng các node con (chỉ dùng cho chapter hoặc folder; tuyệt đối không dùng type "folder" cho file đơn lẻ như .mp4, .pdf, .zip)
 
-- Hỗ trợ folder lồng nhau không giới hạn.
-- Giữ nguyên thứ tự xuất hiện.
-- Nếu một bài không có link thì vẫn tạo lesson và bỏ trường url.
-- Chỉ trả về JSON hợp lệ, không giải thích, không dùng Markdown.
+2. Quy tắc sắp xếp THỨ TỰ VIDEO & BÀI HỌC (Rất quan trọng):
+  - Sắp xếp theo thứ tự số tự nhiên tăng dần (ví dụ: Bài 1, Bài 2, ..., Bài 9, Bài 10; không xếp Bài 10 trước Bài 2).
+  - Các video giới thiệu / tổng quan / cài đặt môi trường (Intro, Overview, Setup, Buổi 0, Bài 0) luôn đặt lên đầu chương hoặc đầu khóa.
+  - Nếu có nhiều phần trong một bài (Part 1, Part 2 / P1, P2 / Phần 1, Phần 2), xếp đúng thứ tự tăng dần.
+  - Video chữa bài tập / đáp án / source code / tài liệu đi kèm của bài nào thì đặt ngay sau bài đó (hoặc gom vào folder "Tài liệu" / "Source" hợp lý).
+  - Nếu dữ liệu đầu vào đã đánh số chương/bài chuẩn, giữ đúng trình tự logic học từ cơ bản đến nâng cao.
+
+3. Quy tắc CHIA CHƯƠNG & THƯ MỤC HỢP LÝ:
+  - Tầng ngoài cùng ưu tiên chia thành các "chapter" rõ ràng theo lộ trình, chủ đề hoặc module (tránh dồn toàn bộ hàng chục video vào chung một cấp gây khó học).
+  - Nếu đầu vào chỉ là danh sách bài học rời chưa chia chương, hãy tự nhóm hợp lý thành các chapter theo chủ đề hoặc giai đoạn (ví dụ mỗi chương khoảng 5-15 bài liên quan).
+  - Dùng "folder" (hỗ trợ lồng nhau không giới hạn) cho các nhóm bài phụ, nhóm thực hành, bộ tài liệu hoặc thư mục con thực sự có từ 2 mục trở lên; không tạo folder thừa chỉ chứa 1 file duy nhất trừ khi đó là mục Source/Tài liệu đặc thù.
+
+4. Định dạng đầu ra:
+  - Chỉ trả về JSON hợp lệ, không giải thích, không dùng Markdown.
 
 Ví dụ:
 
 Input:
-Chương 1
-- Bài 1
+Chương 1: Nhập môn
+- Bài 10: Tổng kết chương
+https://example.com/10
+- Bài 1: Giới thiệu khóa học.mp4
 https://example.com/1
+- Bài 2: Cài đặt công cụ.mp4
+https://example.com/2
 - Source
   - Demo 1
   https://example.com/demo1
@@ -77,12 +91,22 @@ Output:
   "children": [
     {
       "type": "chapter",
-      "title": "Chương 1",
+      "title": "Chương 1: Nhập môn",
       "children": [
         {
           "type": "lesson",
-          "title": "Bài 1",
+          "title": "Bài 1: Giới thiệu khóa học",
           "url": "https://example.com/1"
+        },
+        {
+          "type": "lesson",
+          "title": "Bài 2: Cài đặt công cụ",
+          "url": "https://example.com/2"
+        },
+        {
+          "type": "lesson",
+          "title": "Bài 10: Tổng kết chương",
+          "url": "https://example.com/10"
         },
         {
           "type": "folder",
