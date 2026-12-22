@@ -5,6 +5,7 @@ import {
   extractDriveFolderId,
   scanDriveFolderRecursive,
   formatTotalSeconds,
+  getDriveFolderName,
   ScannedDriveNode,
 } from '../lib/drive';
 import { detectFileType, extractDriveFileId } from '../lib/tree';
@@ -33,11 +34,15 @@ router.post('/admin/drive/scan', requireAdmin, async (req: Request, res: Respons
       });
     }
 
-    const result = await scanDriveFolderRecursive(folderId, apiKey);
+    const [result, folderName] = await Promise.all([
+      scanDriveFolderRecursive(folderId, apiKey),
+      getDriveFolderName(folderId, apiKey),
+    ]);
     const totalDuration = formatTotalSeconds(result.totalDurationSeconds);
 
     return res.json({
       folderId,
+      folderName,
       tree: result.tree,
       totalLessons: result.totalLessons,
       totalDuration,

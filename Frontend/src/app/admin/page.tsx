@@ -393,6 +393,9 @@ export default function AdminPage() {
       });
       const data = await parseApiResponse(res, 'Không thể quét thư mục Google Drive');
       setDriveScanInfo(data);
+      if (data?.folderName && !newCourse.title.trim()) {
+        setNewCourse((prev) => ({ ...prev, title: data.folderName }));
+      }
     } catch (e: any) {
       const msg = e?.message || 'Lỗi kết nối khi quét Google Drive';
       setDriveScanError(msg);

@@ -18,6 +18,8 @@ import {
   Wallet,
   Download,
   TrendingUp,
+  ChevronDown,
+  X,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useDialog } from '../ui/DialogProvider';
@@ -211,8 +213,20 @@ export function AdminOrdersTab({
     if (prefillEmail) setGrantEmail(prefillEmail);
   }, [prefillEmail]);
   const [grantCourseId, setGrantCourseId] = useState(paidCourses[0]?.id || '');
+  const [courseSearch, setCourseSearch] = useState('');
+  const [courseDropdownOpen, setCourseDropdownOpen] = useState(false);
   const [granting, setGranting] = useState(false);
   const [grantFeedback, setGrantFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const selectedCourse = paidCourses.find((c) => c.id === grantCourseId);
+  const filteredPaidCourses = paidCourses.filter((c) => {
+    const q = courseSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (c.title || '').toLowerCase().includes(q) ||
+      (c.category || '').toLowerCase().includes(q)
+    );
+  });
 
   const loadAll = async () => {
     const [oRes, eRes] = await Promise.all([
@@ -237,6 +251,18 @@ export function AdminOrdersTab({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action }),
     });
+    if (res.ok) loadAll();
+  };
+
+  const handleDeleteOrder = async (orderId: string, orderCode: string) => {
+    const ok = await showConfirm({
+      title: 'Xóa hóa đơn (bill)',
+      message: `Bạn có chắc muốn xóa hóa đơn ${orderCode} khỏi lịch sử giao dịch?`,
+      confirmText: 'Xóa bill',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    const res = await fetch(`/api/admin/orders/${orderId}`, { method: 'DELETE' });
     if (res.ok) loadAll();
   };
 
@@ -305,17 +331,93 @@ export function AdminOrdersTab({
               placeholder="Email Google của học viên..."
               className="h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs"
             />
-            <select
-              value={grantCourseId}
-              onChange={(e) => setGrantCourseId(e.target.value)}
-              className="h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs"
-            >
-              {paidCourses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title} ({formatVnd(c.price)})
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <div className="relative flex items-center">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                <input
+                  type="text"
+                  value={
+                    courseDropdownOpen
+                      ? courseSearch
+                      : selectedCourse
+                      ? `${selectedCourse.title} (${formatVnd(selectedCourse.price)})`
+                      : courseSearch
+                  }
+                  onFocus={() => {
+                    setCourseDropdownOpen(true);
+                    setCourseSearch('');
+                  }}
+                  onChange={(e) => {
+                    setCourseSearch(e.target.value);
+                    setCourseDropdownOpen(true);
+                  }}
+                  placeholder="Tìm tên khóa học hoặc bấm để chọn..."
+                  className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-14 text-xs outline-none focus:bg-white focus:border-blue-500"
+                />
+                <div className="absolute right-2 flex items-center gap-1">
+                  {(courseSearch || selectedCourse) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCourseSearch('');
+                        setCourseDropdownOpen(true);
+                      }}
+                      className="p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      title="Tìm lại"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCourseDropdownOpen((v) => !v)}
+                    className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    title="Mở danh sách khóa học"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {courseDropdownOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-10"
+                    onClick={() => setCourseDropdownOpen(false)}
+                  />
+                  <div className="absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg z-20 divide-y divide-slate-100">
+                    {filteredPaidCourses.length === 0 ? (
+                      <div className="p-3 text-xs text-slate-400 text-center">
+                        Không tìm thấy khóa học phù hợp.
+                      </div>
+                    ) : (
+                      filteredPaidCourses.map((c) => {
+                        const isSelected = c.id === grantCourseId;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setGrantCourseId(c.id);
+                              setCourseSearch('');
+                              setCourseDropdownOpen(false);
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 hover:bg-blue-50 transition-colors cursor-pointer ${
+                              isSelected ? 'bg-blue-50/70 text-blue-700 font-semibold' : 'text-slate-700'
+                            }`}
+                          >
+                            <span className="truncate">{c.title}</span>
+                            <span className="shrink-0 font-mono text-[11px] text-slate-500">
+                              {formatVnd(c.price)}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
             <Button type="submit" variant="primary" size="sm" disabled={granting} className="h-9 font-semibold">
               {granting ? 'Đang cấp...' : 'Cấp quyền học ngay'}
             </Button>
@@ -372,7 +474,7 @@ export function AdminOrdersTab({
                       {o.status}
                     </span>
                   </td>
-                  <td className="py-2.5 px-4 text-right space-x-1">
+                  <td className="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
                     {o.status === 'pending' && (
                       <>
                         <Button
@@ -393,6 +495,15 @@ export function AdminOrdersTab({
                         </Button>
                       </>
                     )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleDeleteOrder(o.id, o.orderCode)}
+                      className="h-7 px-2 text-[11px] text-rose-600 hover:bg-rose-50"
+                      title="Xóa bill"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
                   </td>
                 </tr>
               ))}

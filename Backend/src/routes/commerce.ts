@@ -487,6 +487,16 @@ router.get('/admin/orders', requireAdmin, async (_req: Request, res: Response) =
   }
 });
 
+router.delete('/admin/orders/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const orderId = String(req.params.id);
+    await prisma.order.delete({ where: { id: orderId } });
+    return res.json({ success: true });
+  } catch {
+    return res.status(500).json({ error: 'Không thể xóa hóa đơn này' });
+  }
+});
+
 router.get('/admin/enrollments', requireAdmin, async (_req: Request, res: Response) => {
   try {
     const list = await prisma.enrollment.findMany({

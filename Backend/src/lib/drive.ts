@@ -101,6 +101,27 @@ async function listDriveFolderChildren(folderId: string, apiKey?: string): Promi
   return files.sort(naturalSort);
 }
 
+export async function getDriveFolderName(
+  folderId: string,
+  apiKey?: string
+): Promise<string | null> {
+  try {
+    const saToken = await getDriveServiceAccountToken();
+    const keyParam = !saToken && apiKey ? `&key=${encodeURIComponent(apiKey)}` : '';
+    const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      folderId
+    )}?fields=id,name&supportsAllDrives=true${keyParam}`;
+    const res = await fetch(url, {
+      headers: saToken ? { Authorization: `Bearer ${saToken}` } : undefined,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    return data?.name ? String(data.name).trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function scanDriveFolderRecursive(
   folderId: string,
   apiKey: string,
