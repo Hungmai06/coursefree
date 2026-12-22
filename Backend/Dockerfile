@@ -6,14 +6,14 @@ WORKDIR /app
 RUN apk add --no-cache openssl libc6-compat
 
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev && npm install --no-save prisma@5.22.0
 
 COPY prisma ./prisma
 RUN npx prisma generate
 
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm install -D typescript @types/node && npm run build && npm prune --omit=dev
+RUN npm install -D --no-save typescript @types/node && npm run build && npm uninstall --no-save typescript @types/node
 
 RUN mkdir -p /app/uploads/courses
 
