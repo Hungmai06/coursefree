@@ -29,13 +29,12 @@ export function Header() {
       <header className="h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-40 px-4 lg:px-8 flex items-center justify-between select-none shadow-xs">
         {/* Left: Brand Logo & Navigation */}
         <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center">
-              <Layers className="w-4 h-4 text-blue-600" />
-            </div>
-            <span className="font-bold text-base tracking-tight text-slate-900">
-              Course<span className="text-blue-600">Free</span>
-            </span>
+          <Link href="/" className="flex items-center gap-2.5 shrink-0">
+            <img
+              src="/logo.png"
+              alt="Logo"
+              className="h-9 w-auto object-contain"
+            />
           </Link>
 
           <nav className="hidden md:flex items-center gap-1 text-xs font-medium">

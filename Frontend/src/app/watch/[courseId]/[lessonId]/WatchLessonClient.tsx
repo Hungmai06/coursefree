@@ -532,7 +532,7 @@ export function WatchLessonClient({
           </Link>
 
           <Link href="/" className="hidden sm:flex items-center gap-1.5 shrink-0">
-            <Layers className="w-4 h-4 text-blue-600" />
+            <img src="/icon.png" alt="Logo" className="w-6 h-6 rounded object-contain" />
           </Link>
 
           <h1 className="text-xs sm:text-sm font-bold truncate max-w-[180px] sm:max-w-md">
