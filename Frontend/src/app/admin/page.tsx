@@ -30,6 +30,8 @@ import {
   Search,
   Upload,
   Image as ImageIcon,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Button } from '@/components/ui/Button';
@@ -177,13 +179,46 @@ export default function AdminPage() {
   const [savingCommunity, setSavingCommunity] = useState(false);
   const [communitySaved, setCommunitySaved] = useState(false);
 
+  // Toast thông báo tiếng Việt cho toàn bộ trang Admin
+  const [toast, setToast] = useState<{ message: string; type: 'error' | 'success' } | null>(null);
+  const showToast = (message: string, type: 'error' | 'success' = 'error') => {
+    setToast({ message, type });
+    setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 4500);
+  };
+
+  const parseApiResponse = async (res: Response, fallbackError: string) => {
+    const rawText = await res.text();
+    let data: any = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok) {
+      const serverMsg = data?.error || data?.message;
+      if (serverMsg) {
+        throw new Error(serverMsg);
+      }
+      if (res.status >= 500) {
+        throw new Error(`Lỗi máy chủ (${res.status}): Hệ thống Backend đang gặp sự cố hoặc chưa kết nối được.`);
+      }
+      throw new Error(`${fallbackError} (Mã lỗi ${res.status})`);
+    }
+    return data;
+  };
+
   const loadCourses = async () => {
     try {
       setLoading(true);
       const res = await fetch('/api/courses');
-      if (res.ok) setCourses(await res.json());
-    } catch (e) {
+      const data = await parseApiResponse(res, 'Không thể tải danh sách khóa học');
+      setCourses(Array.isArray(data) ? data : []);
+    } catch (e: any) {
       console.error(e);
+      showToast(e?.message || 'Không thể tải danh sách khóa học từ máy chủ.');
     } finally {
       setLoading(false);
     }
@@ -215,12 +250,13 @@ export default function AdminPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ zaloUrl, telegramUrl, contactPageUrl }),
       });
-      if (res.ok) {
-        setCommunitySaved(true);
-        setTimeout(() => setCommunitySaved(false), 3000);
-      }
-    } catch (e) {
+      await parseApiResponse(res, 'Không thể lưu cấu hình cộng đồng');
+      setCommunitySaved(true);
+      showToast('Đã lưu cài đặt link cộng đồng & liên hệ.', 'success');
+      setTimeout(() => setCommunitySaved(false), 3000);
+    } catch (e: any) {
       console.error(e);
+      showToast(e?.message || 'Không thể lưu cài đặt cộng đồng.');
     } finally {
       setSavingCommunity(false);
     }
@@ -319,33 +355,33 @@ export default function AdminPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ driveUrl: driveUrl.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setDriveScanError(data.error || 'Không thể quét thư mục Drive');
-        return;
-      }
+      const data = await parseApiResponse(res, 'Không thể quét thư mục Google Drive');
       setDriveScanInfo(data);
-    } catch {
-      setDriveScanError('Lỗi kết nối khi quét Google Drive');
+    } catch (e: any) {
+      const msg = e?.message || 'Lỗi kết nối khi quét Google Drive';
+      setDriveScanError(msg);
+      showToast(msg);
     } finally {
       setDriveScanning(false);
     }
   };
 
   const handleSyncDriveCourse = async (courseId: string) => {
-    const res = await fetch(`/api/admin/drive/sync/${courseId}`, { method: 'POST' });
-    const data = await res.json();
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/admin/drive/sync/${courseId}`, { method: 'POST' });
+      const data = await parseApiResponse(res, 'Đồng bộ Google Drive thất bại');
       await showAlert({
         title: 'Đồng bộ Google Drive',
         message: `Đồng bộ thành công: +${data.addedCount} mới, ${data.updatedCount} cập nhật, ${data.removedCount} file ẩn.`,
         variant: 'success',
       });
       loadCourses();
-    } else {
+    } catch (e: any) {
+      const msg = e?.message || 'Đồng bộ Drive thất bại.';
+      showToast(msg);
       await showAlert({
         title: 'Đồng bộ thất bại',
-        message: data.error || 'Đồng bộ Drive thất bại.',
+        message: msg,
         variant: 'danger',
       });
     }
@@ -391,34 +427,34 @@ export default function AdminPage() {
         }),
       });
 
-      if (res.ok) {
-        setShowAddModal(false);
-        setNewCourse({
-          title: '',
-          category: finalCategory,
-          description: '',
-          thumbnail: '',
-          isFree: true,
-          price: '29000',
-          originalPrice: '',
-        });
-        setDriveUrl('');
-        setDriveScanInfo(null);
-        setDriveScanError('');
-        setStructureJson('');
-        setIsCustomCategory(false);
-        setCustomCategoryName('');
-        loadCourses();
-      } else {
-        const err = await res.json();
-        await showAlert({
-          title: 'Lỗi tạo khóa học',
-          message: err.error || 'Có lỗi xảy ra khi tạo khóa học.',
-          variant: 'danger',
-        });
-      }
-    } catch (err) {
+      await parseApiResponse(res, 'Không thể tạo khóa học mới');
+      setShowAddModal(false);
+      setNewCourse({
+        title: '',
+        category: finalCategory,
+        description: '',
+        thumbnail: '',
+        isFree: true,
+        price: '29000',
+        originalPrice: '',
+      });
+      setDriveUrl('');
+      setDriveScanInfo(null);
+      setDriveScanError('');
+      setStructureJson('');
+      setIsCustomCategory(false);
+      setCustomCategoryName('');
+      showToast('Tạo khóa học mới thành công!', 'success');
+      loadCourses();
+    } catch (err: any) {
       console.error(err);
+      const msg = err?.message || 'Có lỗi xảy ra khi tạo khóa học.';
+      showToast(msg);
+      await showAlert({
+        title: 'Lỗi tạo khóa học',
+        message: msg,
+        variant: 'danger',
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -434,11 +470,12 @@ export default function AdminPage() {
     if (!ok) return;
     try {
       const res = await fetch(`/api/courses/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        loadCourses();
-      }
-    } catch (err) {
+      await parseApiResponse(res, 'Không thể xóa khóa học');
+      showToast(`Đã xóa khóa học "${title}".`, 'success');
+      loadCourses();
+    } catch (err: any) {
       console.error(err);
+      showToast(err?.message || 'Không thể xóa khóa học.');
     }
   };
 
@@ -452,16 +489,22 @@ export default function AdminPage() {
       const form = new FormData();
       form.append('image', file);
       const res = await fetch('/api/admin/upload-image', { method: 'POST', body: form });
-      const data = await res.json();
-      if (res.ok && data.url) {
+      const data = await parseApiResponse(res, 'Không thể tải ảnh lên máy chủ');
+      if (data?.url) {
         onDone(data.url);
+        showToast('Tải ảnh lên thành công!', 'success');
       } else {
-        await showAlert({
-          title: 'Upload ảnh thất bại',
-          message: data.error || 'Không thể tải ảnh lên.',
-          variant: 'danger',
-        });
+        throw new Error('Máy chủ không trả về đường dẫn ảnh.');
       }
+    } catch (err: any) {
+      console.error(err);
+      const msg = err?.message || 'Không thể tải ảnh lên.';
+      showToast(msg);
+      await showAlert({
+        title: 'Upload ảnh thất bại',
+        message: msg,
+        variant: 'danger',
+      });
     } finally {
       setUploadingThumb(false);
     }
@@ -488,16 +531,19 @@ export default function AdminPage() {
               : null,
         }),
       });
-      if (res.ok) {
-        setEditingCourse(null);
-        loadCourses();
-      } else {
-        await showAlert({
-          title: 'Cập nhật thất bại',
-          message: 'Không thể cập nhật thông tin khóa học.',
-          variant: 'danger',
-        });
-      }
+      await parseApiResponse(res, 'Không thể cập nhật thông tin khóa học');
+      setEditingCourse(null);
+      showToast('Đã cập nhật thông tin khóa học!', 'success');
+      loadCourses();
+    } catch (err: any) {
+      console.error(err);
+      const msg = err?.message || 'Không thể cập nhật thông tin khóa học.';
+      showToast(msg);
+      await showAlert({
+        title: 'Cập nhật thất bại',
+        message: msg,
+        variant: 'danger',
+      });
     } finally {
       setSavingQuickEdit(false);
     }
@@ -528,6 +574,29 @@ export default function AdminPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-150 text-slate-900">
+      {toast && (
+        <div
+          className={`fixed top-5 right-5 z-[100] max-w-md px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold flex items-center gap-2.5 animate-in fade-in slide-in-from-top-2 duration-150 ${
+            toast.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          {toast.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+          )}
+          <span className="leading-snug">{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="ml-2 opacity-60 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold text-slate-900 flex items-center gap-2">

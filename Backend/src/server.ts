@@ -676,6 +676,7 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
         }
       } catch (e) {
         console.warn('Lỗi parse JSON cấu trúc khóa học:', e);
+        return res.status(400).json({ error: 'Cấu trúc JSON khóa học không hợp lệ, vui lòng kiểm tra lại.' });
       }
     }
 
@@ -712,7 +713,7 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
     return res.status(201).json(course);
   } catch (error: any) {
     console.error('Create course error:', error);
-    return res.status(500).json({ error: 'Failed to create course' });
+    return res.status(500).json({ error: 'Không thể tạo khóa học trên máy chủ. Vui lòng kiểm tra dữ liệu hoặc thử lại.' });
   }
 });
 
@@ -772,7 +773,8 @@ app.put('/api/courses/:id', requireAdmin, async (req: Request, res: Response) =>
 
     return res.json(updated);
   } catch (error: any) {
-    return res.status(500).json({ error: 'Failed to update course' });
+    console.error('Update course error:', error);
+    return res.status(500).json({ error: 'Không thể cập nhật thông tin khóa học trên máy chủ.' });
   }
 });
 
@@ -792,7 +794,8 @@ app.delete('/api/courses/:id', requireAdmin, async (req: Request, res: Response)
     }
     return res.json({ success: true });
   } catch (error: any) {
-    return res.status(500).json({ error: 'Failed to delete course' });
+    console.error('Delete course error:', error);
+    return res.status(500).json({ error: 'Không thể xóa khóa học trên máy chủ.' });
   }
 });
 
