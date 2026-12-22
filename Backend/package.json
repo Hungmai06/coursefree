@@ -12,14 +12,19 @@
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
+    "adm-zip": "^0.6.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.1",
-    "google-auth-library": "^11.3.4"
+    "google-auth-library": "^11.3.4",
+    "multer": "^2.5.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
+    "@types/multer": "^2.3.0",
     "@types/node": "^20.17.6",
     "prisma": "^5.22.0",
     "tsx": "^4.19.2",

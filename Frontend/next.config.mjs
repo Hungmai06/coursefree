@@ -21,6 +21,12 @@ const nextConfig = {
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
         ],
       },
+      {
+        source: '/uploads/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+        ],
+      },
     ];
   },
   async rewrites() {
@@ -28,6 +34,10 @@ const nextConfig = {
       {
         source: '/api/:path*',
         destination: `${process.env.BACKEND_URL || 'http://localhost:5000'}/api/:path*`,
+      },
+      {
+        source: '/uploads/:path*',
+        destination: `${process.env.BACKEND_URL || 'http://localhost:5000'}/uploads/:path*`,
       },
     ];
   },

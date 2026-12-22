@@ -1,0 +1,45 @@
+services:
+  coursefree-backend:
+    build:
+      context: ./Backend
+      dockerfile: Dockerfile
+    container_name: coursefree_backend
+    restart: unless-stopped
+    env_file:
+      - ./Backend/.env
+    environment:
+      - PORT=5000
+      - UPLOADS_DIR=/app/uploads
+    ports:
+      - "5000:5000"
+    volumes:
+      # Docker Bind Mount: dữ liệu ảnh & DB tồn tại vĩnh viễn trên VPS khi rebuild/restart/replace container
+      - ./uploads:/app/uploads
+      - ./Backend/prisma:/app/prisma
+      - ./Backend/google-service-account.json:/app/google-service-account.json:ro
+    networks:
+      - coursefree_net
+
+  coursefree-frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+    container_name: coursefree_frontend
+    restart: unless-stopped
+    env_file:
+      - ./Frontend/.env.local
+    environment:
+      - BACKEND_URL=http://coursefree-backend:5000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - coursefree-backend
+    networks:
+      - coursefree_net
+
+networks:
+  coursefree_net:
+    name: coursefree_network
+    driver: bridge

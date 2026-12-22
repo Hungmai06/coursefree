@@ -21,6 +21,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { useDialog } from '../ui/DialogProvider';
 
 export interface EditorNode {
   id: string;
@@ -38,6 +39,7 @@ interface TreeEditorProps {
 }
 
 export function TreeEditor({ initialTree, onSave, courseTitle }: TreeEditorProps) {
+  const { showAlert, showConfirm } = useDialog();
   const [tree, setTree] = useState<EditorNode[]>(initialTree);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<{ title: string; url: string; duration: string }>({
@@ -81,8 +83,14 @@ export function TreeEditor({ initialTree, onSave, courseTitle }: TreeEditorProps
     setEditingId(null);
   };
 
-  const deleteNode = (targetId: string) => {
-    if (!confirm('Are you sure you want to delete this node and any nested contents?')) {
+  const deleteNode = async (targetId: string) => {
+    const ok = await showConfirm({
+      title: 'Xóa mục này',
+      message: 'Bạn có chắc chắn muốn xóa mục này cùng toàn bộ nội dung bên trong?',
+      confirmText: 'Xóa',
+      variant: 'danger',
+    });
+    if (!ok) {
       return;
     }
     const deleteRecursive = (list: EditorNode[]): EditorNode[] => {
@@ -169,13 +177,17 @@ export function TreeEditor({ initialTree, onSave, courseTitle }: TreeEditorProps
     }
   };
 
-  const copyJson = () => {
+  const copyJson = async () => {
     const payload = {
       title: courseTitle,
       children: tree,
     };
     navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
-    alert('Course JSON copied to clipboard!');
+    await showAlert({
+      title: 'Đã sao chép',
+      message: 'Đã sao chép cấu trúc JSON khóa học vào bộ nhớ tạm.',
+      variant: 'success',
+    });
   };
 
   const renderNode = (node: EditorNode, parentId: string | null = null, depth = 0) => {

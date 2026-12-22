@@ -3,80 +3,36 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
-import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { prisma } from './lib/prisma';
 import { buildHierarchyTree, flattenHierarchy } from './lib/tree';
+import {
+  ADMIN_EMAIL,
+  AuthedRequest,
+  attachAuthUser,
+  requireAuth,
+  requireAdmin,
+  signSession,
+  checkCourseAccess,
+} from './lib/authMiddleware';
+import commerceRouter from './routes/commerce';
+import driveAndReportsRouter from './routes/driveAndReports';
+import mediaRouter from './routes/media';
+import { UPLOADS_ROOT, safeDeleteLocalImageIfUnused } from './lib/storage';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const ADMIN_EMAIL = 'maivanhung0604@gmail.com';
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const googleAuthClient = new OAuth2Client(GOOGLE_CLIENT_ID);
-const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'http://localhost:3000';
-
-// ===== Phiên đăng nhập: token ký HMAC-SHA256 (không phụ thuộc thư viện ngoài) =====
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-if (!process.env.SESSION_SECRET) {
-  console.warn('[SECURITY] Chưa đặt SESSION_SECRET trong Backend/.env - phiên đăng nhập sẽ mất khi restart server.');
-}
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-function signSession(userId: string): string {
-  const payload = Buffer.from(JSON.stringify({ uid: userId, exp: Date.now() + SESSION_TTL_MS })).toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
-}
-
-function verifySession(token: string): string | null {
-  const [payload, sig] = String(token || '').split('.');
-  if (!payload || !sig) return null;
-  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  try {
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8'));
-    if (!data.uid || typeof data.exp !== 'number' || data.exp < Date.now()) return null;
-    return String(data.uid);
-  } catch {
-    return null;
-  }
-}
-
-type AuthedRequest = Request & { authUser?: { id: string; email: string; role: string } };
-
-async function loadAuthUser(req: AuthedRequest) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  const uid = verifySession(token);
-  if (!uid) return;
-  const user = await prisma.user.findUnique({ where: { id: uid } });
-  if (user) {
-    // Quyền admin luôn tính lại từ email, không tin dữ liệu client
-    const role = user.email.toLowerCase() === ADMIN_EMAIL ? 'admin' : 'user';
-    req.authUser = { id: user.id, email: user.email, role };
-  }
-}
+const FRONTEND_ORIGINS = (process.env.FRONTEND_ORIGIN || 'http://localhost:3000')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 // Gắn user (nếu có token hợp lệ) cho mọi request
-app.use(async (req: AuthedRequest, _res: Response, next: NextFunction) => {
-  try { await loadAuthUser(req); } catch {}
-  next();
-});
-
-function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  if (!req.authUser) return res.status(401).json({ error: 'Vui lòng đăng nhập' });
-  next();
-}
-
-function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
-  if (!req.authUser) return res.status(401).json({ error: 'Vui lòng đăng nhập' });
-  if (req.authUser.role !== 'admin') return res.status(403).json({ error: 'Chỉ Admin mới có quyền thực hiện' });
-  next();
-}
+app.use(attachAuthUser);
 
 // Giới hạn tần suất đăng nhập đơn giản (chống brute force / spam)
 const loginAttempts = new Map<string, { count: number; reset: number }>();
@@ -104,7 +60,7 @@ app.use((_req, res, next) => {
 });
 
 app.use(cors({
-  origin: [FRONTEND_ORIGIN],
+  origin: FRONTEND_ORIGINS,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
@@ -181,6 +137,7 @@ function getCommunitySettings() {
       return {
         zaloUrl: typeof parsed.zaloUrl === 'string' ? parsed.zaloUrl : 'https://zalo.me/g/coursefree',
         telegramUrl: typeof parsed.telegramUrl === 'string' ? parsed.telegramUrl : 'https://t.me/coursefree',
+        contactPageUrl: typeof parsed.contactPageUrl === 'string' ? parsed.contactPageUrl : '',
         communityTitle: parsed.communityTitle || 'Nhóm Cộng Đồng Share Khóa Học',
       };
     }
@@ -188,6 +145,7 @@ function getCommunitySettings() {
   return {
     zaloUrl: 'https://zalo.me/g/coursefree',
     telegramUrl: 'https://t.me/coursefree',
+    contactPageUrl: '',
     communityTitle: 'Nhóm Cộng Đồng Share Khóa Học',
   };
 }
@@ -197,15 +155,17 @@ app.get('/api/config/community', (req: Request, res: Response) => {
   return res.json(getCommunitySettings());
 });
 
-// PUT /api/config/community (Admin cập nhật link nhóm Zalo & Telegram)
+// PUT /api/config/community (Admin cập nhật link nhóm Zalo, Telegram & Link Page liên hệ)
 app.put('/api/config/community', requireAdmin, (req: Request, res: Response) => {
   try {
-    const { zaloUrl, telegramUrl, communityTitle } = req.body;
+    const { zaloUrl, telegramUrl, contactPageUrl, communityTitle } = req.body;
     const current = getCommunitySettings();
 
     const updated = {
       zaloUrl: typeof zaloUrl === 'string' ? zaloUrl.trim() : current.zaloUrl,
       telegramUrl: typeof telegramUrl === 'string' ? telegramUrl.trim() : current.telegramUrl,
+      contactPageUrl:
+        typeof contactPageUrl === 'string' ? contactPageUrl.trim() : current.contactPageUrl,
       communityTitle:
         typeof communityTitle === 'string' && communityTitle.trim()
           ? communityTitle.trim()
@@ -239,6 +199,7 @@ app.get('/api/stats', async (req: Request, res: Response) => {
       totalLessons,
       zaloUrl: community.zaloUrl,
       telegramUrl: community.telegramUrl,
+      contactPageUrl: community.contactPageUrl,
       communityTitle: community.communityTitle,
     });
   } catch (error: any) {
@@ -247,47 +208,77 @@ app.get('/api/stats', async (req: Request, res: Response) => {
   }
 });
 
-// Danh sách danh mục chính: Lập trình, Ngoại ngữ, Thiết kế
+// Phục vụ ảnh tĩnh tối ưu kèm Browser Cache 1 năm
+app.use(
+  '/uploads',
+  express.static(UPLOADS_ROOT, {
+    maxAge: '365d',
+    immutable: true,
+    setHeaders: (res) => {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    },
+  })
+);
+
+app.use('/api', commerceRouter);
+app.use('/api', driveAndReportsRouter);
+app.use('/api', mediaRouter);
+
+const STANDARD_CATEGORIES = [
+  'Kế toán',
+  'Marketing',
+  'Kinh doanh',
+  'Lập trình',
+  'AI',
+  'Ngoại ngữ',
+  'Thiết kế',
+  'Tin học văn phòng',
+  'Khác',
+];
+
+// Danh sách danh mục cho toàn bộ khóa học
 app.get('/api/categories', async (req: Request, res: Response) => {
   try {
+    const mode = typeof req.query.mode === 'string' ? req.query.mode : 'all';
+    const isFreeFilter = mode === 'paid' ? false : mode === 'free' ? true : undefined;
+
     const courses = await prisma.course.findMany({
+      where: isFreeFilter !== undefined ? { isFree: isFreeFilter } : {},
       select: { category: true },
     });
 
-    const categoryMap: Record<string, number> = {
-      'Tất cả': courses.length,
-      'Lập trình': 0,
-      'Ngoại ngữ': 0,
-      'Thiết kế': 0,
-    };
-
+    const counts = new Map<string, number>();
+    for (const cat of STANDARD_CATEGORIES) counts.set(cat, 0);
     for (const c of courses) {
-      if (categoryMap[c.category] !== undefined) {
-        categoryMap[c.category]++;
-      } else {
-        categoryMap[c.category] = 1;
-      }
+      counts.set(c.category, (counts.get(c.category) || 0) + 1);
     }
 
-    const result = Object.entries(categoryMap).map(([name, count]) => ({
-      name,
-      count,
-    }));
-
-    return res.json(result);
+    const list = [
+      { name: 'Tất cả', count: courses.length },
+      ...Array.from(counts.entries()).map(([name, count]) => ({ name, count })),
+    ];
+    return res.json(list);
   } catch (error: any) {
     return res.status(500).json({ error: 'Failed to fetch categories' });
   }
 });
 
-// GET /api/courses (Lọc theo Lập trình, Ngoại ngữ... hoặc tìm kiếm)
+// GET /api/courses (Hỗ trợ mode=free|paid|all, category, search, page, limit)
 app.get('/api/courses', async (req: AuthedRequest, res: Response) => {
   try {
+    const mode = typeof req.query.mode === 'string' ? req.query.mode : 'all';
     const category = typeof req.query.category === 'string' ? req.query.category : undefined;
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
     const userId = req.authUser?.id;
+    const isAdmin = req.authUser?.role === 'admin';
 
     const where: any = {};
+    if (mode === 'free') where.isFree = true;
+    else if (mode === 'paid') where.isFree = false;
+
     if (category && category !== 'Tất cả' && category !== 'all') {
       where.category = { equals: category };
     }
@@ -299,25 +290,42 @@ app.get('/api/courses', async (req: AuthedRequest, res: Response) => {
       ];
     }
 
-    const courses = await prisma.course.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        nodes: {
-          select: {
-            id: true,
-            type: true,
-            title: true,
-            duration: true,
-            position: true,
-            progress: {
-              where: { userId: userId || '__none__' },
-              select: { completed: true, lastPosition: true },
+    const [courses, enrollments] = await Promise.all([
+      prisma.course.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          nodes: {
+            where: { isHidden: false },
+            select: {
+              id: true,
+              type: true,
+              duration: true,
+              position: true,
+              progress: {
+                where: { userId: userId || '__none__' },
+                select: { completed: true },
+              },
             },
           },
         },
-      },
-    });
+      }),
+      userId
+        ? prisma.enrollment.findMany({
+            where: { userId },
+            select: { courseId: true, expiresAt: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const ownedIds = new Set<string>();
+    for (const enr of enrollments) {
+      if (!enr.expiresAt || enr.expiresAt.getTime() > Date.now()) {
+        ownedIds.add(enr.courseId);
+      }
+    }
 
     const formatted = courses.map((course: any) => {
       const chapters = (course.nodes || []).filter((n: any) => n.type === 'chapter');
@@ -326,9 +334,11 @@ app.get('/api/courses', async (req: AuthedRequest, res: Response) => {
         (l: any) => l.progress && l.progress.length > 0 && l.progress[0].completed
       );
 
-      const firstLesson = lessons[0];
+      const firstLesson = lessons.sort((a: any, b: any) => a.position - b.position)[0];
       const progressPercent =
         lessons.length > 0 ? Math.round((completed.length / lessons.length) * 100) : 0;
+
+      const isOwned = isAdmin || course.isFree || ownedIds.has(course.id);
 
       return {
         id: course.id,
@@ -339,12 +349,17 @@ app.get('/api/courses', async (req: AuthedRequest, res: Response) => {
         instructor: course.instructor,
         level: course.level,
         duration: course.duration,
+        isFree: Boolean(course.isFree),
+        price: Number(course.price || 0),
+        originalPrice: course.originalPrice ?? null,
+        isOwned,
         totalChapters: chapters.length,
         totalLessons: lessons.length,
         completedLessons: completed.length,
         progressPercentage: progressPercent,
         firstLessonId: firstLesson?.id || null,
         createdAt: course.createdAt,
+        updatedAt: course.updatedAt,
       };
     });
 
@@ -417,9 +432,21 @@ app.get('/api/courses/:id', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Khóa học không tồn tại' });
     }
 
-    const tree = buildHierarchyTree(course.nodes);
-    const lessons = (course.nodes || []).filter((n: any) => n.type === 'lesson');
+    const hasAccess = await checkCourseAccess(userId, req.authUser?.role, course);
+    const isAdmin = req.authUser?.role === 'admin';
+    const tree = buildHierarchyTree(course.nodes, hasAccess, isAdmin);
+    const visibleNodes = (course.nodes || []).filter((n: any) => isAdmin || !n.isHidden);
+    const lessons = visibleNodes.filter((n: any) => n.type === 'lesson');
     const completed = lessons.filter((l: any) => (l.progress || []).some((p: any) => p.completed));
+
+    // Đếm tài liệu đính kèm (pdf, docx, xlsx, pptx, archive hoặc materials)
+    let materialsArr: any[] = [];
+    try {
+      if (course.materials) materialsArr = JSON.parse(course.materials);
+    } catch {}
+    const lessonMaterialsCount = lessons.filter((l: any) =>
+      ['pdf', 'docx', 'xlsx', 'pptx', 'archive'].includes(String(l.fileType || ''))
+    ).length;
 
     // Tìm bài học gần nhất mà học viên này đã học trong khóa
     let lastActiveLesson = null;
@@ -447,22 +474,136 @@ app.get('/api/courses/:id', async (req: AuthedRequest, res: Response) => {
       }
     }
 
+    // Khóa học liên quan (tối đa 3 khóa cùng chế độ / danh mục)
+    const relatedCourses = await prisma.course.findMany({
+      where: {
+        id: { not: course.id },
+        isFree: course.isFree,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 3,
+      select: {
+        id: true,
+        title: true,
+        thumbnail: true,
+        category: true,
+        isFree: true,
+        price: true,
+        originalPrice: true,
+        duration: true,
+      },
+    });
+
+    const { nodes: _omitted, ...courseFields } = course;
+
     return res.json({
-      ...course,
+      ...courseFields,
+      hasAccess,
+      isOwned: hasAccess,
       tree,
-      totalChapters: (course.nodes || []).filter((n: any) => n.type === 'chapter').length,
+      totalChapters: visibleNodes.filter((n: any) => n.type === 'chapter').length,
       totalLessons: lessons.length,
+      totalMaterials: materialsArr.length + lessonMaterialsCount,
       completedLessons: completed.length,
       progressPercentage:
         lessons.length > 0 ? Math.round((completed.length / lessons.length) * 100) : 0,
       lastActiveLesson,
+      relatedCourses,
     });
   } catch (error: any) {
     return res.status(500).json({ error: 'Failed to fetch course' });
   }
 });
 
-// POST /api/courses (Admin tạo khóa học mới, hỗ trợ nhập cấu trúc JSON từ AI)
+// GET /api/watch/:courseId/:lessonId (Kiểm tra quyền sở hữu tại backend trước khi trả nguồn video/tài liệu)
+app.get('/api/watch/:courseId/:lessonId', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const courseId = String(req.params.courseId);
+    const lessonId = String(req.params.lessonId);
+    const userId = req.authUser!.id;
+
+    const course = await prisma.course.findUnique({
+      where: { id: courseId },
+      include: {
+        nodes: {
+          where: req.authUser!.role === 'admin' ? {} : { isHidden: false },
+          include: {
+            progress: { where: { userId } },
+          },
+        },
+      },
+    });
+
+    if (!course) {
+      return res.status(404).json({ error: 'Khóa học không tồn tại' });
+    }
+
+    const hasAccess = await checkCourseAccess(userId, req.authUser!.role, course);
+    const currentLesson = course.nodes.find((n) => n.id === lessonId);
+    if (!currentLesson) {
+      return res.status(404).json({ error: 'Bài học không tồn tại' });
+    }
+
+    const tree = buildHierarchyTree(course.nodes, hasAccess, req.authUser!.role === 'admin');
+    const findFirstLessonId = (list: any[]): string | null => {
+      for (const item of list) {
+        if (item.children && item.children.length > 0) {
+          const found = findFirstLessonId(item.children);
+          if (found) return found;
+        } else if (item.type === 'lesson') {
+          return item.id;
+        }
+      }
+      return null;
+    };
+    const firstLessonId = findFirstLessonId(tree);
+    const isPreviewAllowed = Boolean(currentLesson.isFreePreview) || currentLesson.id === firstLessonId;
+
+    if (!hasAccess && !isPreviewAllowed) {
+      return res.status(403).json({
+        error: 'Bạn chưa sở hữu khóa học này. Vui lòng liên hệ Admin để mở khóa.',
+        requiresPurchase: true,
+        courseId: course.id,
+      });
+    }
+
+    const parentChapter = course.nodes.find((n) => n.id === currentLesson.parentId);
+    const lessonProgress = currentLesson.progress?.[0] || null;
+
+    return res.json({
+      course: {
+        id: course.id,
+        title: course.title,
+        category: course.category,
+        isFree: course.isFree,
+        materials: course.materials,
+      },
+      hasAccess,
+      chapterTitle: parentChapter?.title || null,
+      currentLesson: {
+        id: currentLesson.id,
+        title: currentLesson.title,
+        url: currentLesson.url,
+        driveFileId: currentLesson.driveFileId,
+        fileType: currentLesson.fileType,
+        mimeType: currentLesson.mimeType,
+        fileSize: currentLesson.fileSize,
+        duration: currentLesson.duration,
+        isFreePreview: currentLesson.isFreePreview,
+        completed: Boolean(lessonProgress?.completed),
+        lastPosition: Number(lessonProgress?.lastPosition || 0),
+        isBookmarked: Boolean(lessonProgress?.isBookmarked),
+        note: lessonProgress?.note || '',
+      },
+      tree,
+    });
+  } catch (err) {
+    console.error('Watch endpoint error:', err);
+    return res.status(500).json({ error: 'Không thể tải dữ liệu bài học' });
+  }
+});
+
+// POST /api/courses (Admin tạo khóa học mới, hỗ trợ khóa Free hoặc Có phí & Drive tree)
 app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
   try {
     const {
@@ -473,6 +614,17 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
       instructor,
       level,
       duration,
+      isFree = false,
+      price,
+      originalPrice,
+      introVideoUrl,
+      whatYouWillLearn,
+      targetAudience,
+      requirements,
+      faq,
+      materials,
+      accessPolicy,
+      driveFolderId,
       structureJson,
       tree,
     } = req.body;
@@ -481,19 +633,36 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Tiêu đề và danh mục là bắt buộc' });
     }
 
+    const MAX_PRICE = 2_000_000_000;
+    const clampPrice = (v: any) => Math.min(MAX_PRICE, Math.max(0, Math.round(Number(v) || 0)));
+
+    const freeFlag = Boolean(isFree);
+    const finalPrice = freeFlag ? 0 : clampPrice(price ?? 29000);
+
     const course = await prisma.course.create({
       data: {
-        title,
+        title: String(title).trim(),
         description: description || '',
-        category,
+        category: String(category).trim(),
         thumbnail: thumbnail || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80',
         instructor: instructor || 'Giảng viên CourseFree',
         level: level || 'Tất cả trình độ',
-        duration: duration || '0h 00m',
+        duration: duration || null,
+        isFree: freeFlag,
+        price: finalPrice,
+        originalPrice: !freeFlag && originalPrice ? clampPrice(originalPrice) : null,
+        introVideoUrl: introVideoUrl || null,
+        whatYouWillLearn: typeof whatYouWillLearn === 'string' ? whatYouWillLearn : whatYouWillLearn ? JSON.stringify(whatYouWillLearn) : null,
+        targetAudience: typeof targetAudience === 'string' ? targetAudience : targetAudience ? JSON.stringify(targetAudience) : null,
+        requirements: typeof requirements === 'string' ? requirements : requirements ? JSON.stringify(requirements) : null,
+        faq: typeof faq === 'string' ? faq : faq ? JSON.stringify(faq) : null,
+        materials: typeof materials === 'string' ? materials : materials ? JSON.stringify(materials) : null,
+        accessPolicy: accessPolicy || 'Truy cập trọn đời trên website',
+        driveFolderId: driveFolderId || null,
       },
     });
 
-    // Xử lý cây cấu trúc từ AI JSON nếu có
+    // Xử lý cây cấu trúc từ AI JSON hoặc Drive Scan nếu có
     let parsedTree: any[] = [];
     if (Array.isArray(tree) && tree.length > 0) {
       parsedTree = tree;
@@ -513,21 +682,9 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
     if (parsedTree.length > 0) {
       const flatNodes = flattenHierarchy(parsedTree, course.id);
       for (const node of flatNodes) {
-        await prisma.courseNode.create({
-          data: {
-            id: node.id,
-            courseId: node.courseId,
-            parentId: node.parentId,
-            type: node.type,
-            title: node.title,
-            url: node.url,
-            duration: node.duration,
-            position: node.position,
-          },
-        });
+        await prisma.courseNode.create({ data: node });
       }
     } else {
-      // Tạo sẵn 1 chương mặc định và 1 bài học mẫu nếu không nhập JSON
       const defaultChapter = await prisma.courseNode.create({
         data: {
           courseId: course.id,
@@ -544,7 +701,9 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
           type: 'lesson',
           title: 'Bài 1: Tổng quan chương trình học',
           url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+          fileType: 'video',
           duration: '10:00',
+          isFreePreview: true,
           position: 1,
         },
       });
@@ -561,10 +720,56 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
 app.put('/api/courses/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const courseId = String(req.params.id);
+    const b = req.body || {};
+    const data: any = {};
+    const strFields = [
+      'title',
+      'description',
+      'category',
+      'thumbnail',
+      'instructor',
+      'level',
+      'duration',
+      'introVideoUrl',
+      'accessPolicy',
+      'driveFolderId',
+    ];
+    for (const f of strFields) {
+      if (typeof b[f] === 'string') data[f] = b[f];
+    }
+    const jsonFields = ['whatYouWillLearn', 'targetAudience', 'requirements', 'faq', 'materials'];
+    for (const f of jsonFields) {
+      if (b[f] !== undefined) {
+        data[f] = typeof b[f] === 'string' ? b[f] : JSON.stringify(b[f]);
+      }
+    }
+    const MAX_PRICE = 2_000_000_000;
+    const clampPrice = (v: any) => Math.min(MAX_PRICE, Math.max(0, Math.round(Number(v) || 0)));
+
+    if (typeof b.isFree === 'boolean') data.isFree = b.isFree;
+    if (typeof b.price === 'number') data.price = clampPrice(b.price);
+    if (b.originalPrice === null || typeof b.originalPrice === 'number') {
+      data.originalPrice = b.originalPrice === null ? null : clampPrice(b.originalPrice);
+    }
+
+    const existingCourse = await prisma.course.findUnique({
+      where: { id: courseId },
+      select: { thumbnail: true },
+    });
+
     const updated = await prisma.course.update({
       where: { id: courseId },
-      data: req.body,
+      data,
     });
+
+    if (
+      existingCourse?.thumbnail &&
+      typeof data.thumbnail === 'string' &&
+      data.thumbnail !== existingCourse.thumbnail
+    ) {
+      await safeDeleteLocalImageIfUnused(existingCourse.thumbnail, courseId).catch(() => {});
+    }
+
     return res.json(updated);
   } catch (error: any) {
     return res.status(500).json({ error: 'Failed to update course' });
@@ -575,16 +780,23 @@ app.put('/api/courses/:id', requireAdmin, async (req: Request, res: Response) =>
 app.delete('/api/courses/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const courseId = String(req.params.id);
+    const existingCourse = await prisma.course.findUnique({
+      where: { id: courseId },
+      select: { thumbnail: true },
+    });
     await prisma.course.delete({
       where: { id: courseId },
     });
+    if (existingCourse?.thumbnail) {
+      await safeDeleteLocalImageIfUnused(existingCourse.thumbnail).catch(() => {});
+    }
     return res.json({ success: true });
   } catch (error: any) {
     return res.status(500).json({ error: 'Failed to delete course' });
   }
 });
 
-// PUT /api/courses/:id/nodes (Admin cập nhật cây bài học)
+// PUT /api/courses/:id/nodes (Admin cập nhật cây bài học - giữ nguyên ID để không mất tiến độ)
 app.put('/api/courses/:id/nodes', requireAdmin, async (req: Request, res: Response) => {
   try {
     const courseId = String(req.params.id);
@@ -594,52 +806,72 @@ app.put('/api/courses/:id/nodes', requireAdmin, async (req: Request, res: Respon
       return res.status(400).json({ error: 'Tree array required' });
     }
 
+    const flatNodes = flattenHierarchy(tree, courseId);
+    const keepIds = flatNodes.map((n) => n.id);
+
     await prisma.$transaction(async (tx) => {
-      await tx.courseNode.deleteMany({ where: { courseId } });
-      const flatNodes = flattenHierarchy(tree, courseId);
+      // Xóa những node đã bị Admin xóa khỏi cây
+      await tx.courseNode.deleteMany({
+        where: {
+          courseId,
+          id: { notIn: keepIds },
+        },
+      });
+
+      // Upsert từng node (giữ nguyên tiến độ của bài học cũ)
       for (const node of flatNodes) {
-        await tx.courseNode.create({
-          data: {
-            id: node.id,
-            courseId: node.courseId,
+        await tx.courseNode.upsert({
+          where: { id: node.id },
+          update: {
             parentId: node.parentId,
             type: node.type,
             title: node.title,
             url: node.url,
+            driveFileId: node.driveFileId,
+            fileType: node.fileType,
+            mimeType: node.mimeType,
+            fileSize: node.fileSize,
             duration: node.duration,
+            isFreePreview: node.isFreePreview,
+            isHidden: node.isHidden,
             position: node.position,
           },
+          create: node,
         });
       }
     });
 
     return res.json({ success: true });
   } catch (error: any) {
+    console.error('Update tree error:', error);
     return res.status(500).json({ error: 'Failed to update tree' });
   }
 });
 
-// POST /api/progress (Lưu vị trí video và đánh dấu hoàn thành)
+// POST /api/progress (Lưu vị trí, hoàn thành, đánh dấu lưu bài học & ghi chú cá nhân)
 app.post('/api/progress', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
-    const { lessonId, completed, lastPosition } = req.body || {};
+    const { lessonId, completed, lastPosition, isBookmarked, note } = req.body || {};
 
     if (!lessonId || typeof lessonId !== 'string') {
       return res.status(400).json({ error: 'lessonId required' });
     }
 
-    const lesson = await prisma.courseNode.findUnique({ where: { id: lessonId }, select: { id: true } });
+    const lesson = await prisma.courseNode.findUnique({
+      where: { id: lessonId },
+      include: { course: { select: { id: true, isFree: true } } },
+    });
     if (!lesson) {
       return res.status(404).json({ error: 'Bài học không tồn tại' });
     }
 
-    // userId luôn lấy từ phiên đăng nhập, không tin dữ liệu client gửi lên
-    const user = { id: req.authUser!.id };
+    const hasAccess = await checkCourseAccess(req.authUser!.id, req.authUser!.role, lesson.course);
+    if (!hasAccess && !lesson.isFreePreview) {
+      return res.status(403).json({ error: 'Bạn chưa sở hữu khóa học này' });
+    }
 
-    // 2. Dữ liệu cập nhật
-    const updateData: any = {
-      updatedAt: new Date(),
-    };
+    const userId = req.authUser!.id;
+    const updateData: any = { updatedAt: new Date() };
     if (typeof completed === 'boolean') {
       updateData.completed = completed;
       if (completed) updateData.completedAt = new Date();
@@ -647,18 +879,25 @@ app.post('/api/progress', requireAuth, async (req: AuthedRequest, res: Response)
     if (typeof lastPosition === 'number') {
       updateData.lastPosition = lastPosition;
     }
+    if (typeof isBookmarked === 'boolean') {
+      updateData.isBookmarked = isBookmarked;
+    }
+    if (typeof note === 'string') {
+      updateData.note = note.slice(0, 5000);
+    }
 
-    // 3. Dùng upsert nguyên tử (Atomic Upsert) để tránh lỗi trùng lặp khi 2 request gửi đồng thời
     const progress = await prisma.lessonProgress.upsert({
       where: {
-        userId_lessonId: { userId: user.id, lessonId },
+        userId_lessonId: { userId, lessonId },
       },
       update: updateData,
       create: {
-        userId: user.id,
+        userId,
         lessonId,
         completed: completed ?? false,
         lastPosition: lastPosition ?? 0,
+        isBookmarked: isBookmarked ?? false,
+        note: typeof note === 'string' ? note.slice(0, 5000) : null,
         completedAt: completed ? new Date() : null,
         updatedAt: new Date(),
       },

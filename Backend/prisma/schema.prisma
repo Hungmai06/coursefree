@@ -8,48 +8,80 @@ generator client {
 }
 
 model User {
-  id        String           @id @default(cuid())
-  email     String           @unique
-  name      String
-  image     String?
-  role      String           @default("user") // "user" | "admin"
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
-  progress  LessonProgress[]
-}
-
-model Course {
-  id          String       @id @default(cuid())
-  title       String
-  description String
-  thumbnail   String
-  category    String       // "Lập trình", "Ngoại ngữ", "Thiết kế"
-  instructor  String?
-  level       String?      @default("Tất cả trình độ")
-  duration    String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  nodes       CourseNode[]
-}
-
-model CourseNode {
   id          String           @id @default(cuid())
-  courseId    String
-  course      Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  parentId    String?
-  parent      CourseNode?      @relation("NodeHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
-  children    CourseNode[]     @relation("NodeHierarchy")
-  type        String           // "chapter", "lesson"
-  title       String
-  url         String?          // video url
-  duration    String?          // e.g. "12:30"
-  position    Int              @default(0)
+  email       String           @unique
+  name        String
+  image       String?
+  role        String           @default("user") // "user" | "admin"
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   progress    LessonProgress[]
+  enrollments Enrollment[]
+  orders      Order[]
+  reports     LessonReport[]
+}
+
+model Course {
+  id               String         @id @default(cuid())
+  title            String
+  description      String
+  thumbnail        String
+  category         String         // "Khóa học Free", "Kế toán", "Marketing", "Lập trình", "AI", ...
+  instructor       String?
+  level            String?        @default("Tất cả trình độ")
+  duration         String?
+  isFree           Boolean        @default(true)
+  price            Int            @default(0) // VND, ví dụ 29000 cho khóa có phí
+  originalPrice    Int?           // Giá gốc để tính % giảm giá nếu thực sự có
+  introVideoUrl    String?
+  whatYouWillLearn String?        // JSON array string
+  targetAudience   String?        // JSON array string
+  requirements     String?        // JSON array string
+  faq              String?        // JSON array [{q, a}]
+  materials        String?        // JSON array [{title, url, fileType}]
+  accessPolicy     String?        @default("Truy cập trọn đời trên website")
+  driveFolderId    String?
+  lastSyncedAt     DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  nodes            CourseNode[]
+  enrollments      Enrollment[]
+  comboItems       ComboItem[]
+  orders           Order[]
+  reports          LessonReport[]
+  syncLogs         DriveSyncLog[]
+
+  @@index([isFree])
+  @@index([category])
+  @@index([createdAt])
+}
+
+model CourseNode {
+  id            String           @id @default(cuid())
+  courseId      String
+  course        Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  parentId      String?
+  parent        CourseNode?      @relation("NodeHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children      CourseNode[]     @relation("NodeHierarchy")
+  type          String           // "chapter", "folder", "lesson"
+  title         String
+  url           String?          // Google Drive URL hoặc link nguồn
+  driveFileId   String?
+  fileType      String?          // "video" | "audio" | "pdf" | "docx" | "xlsx" | "pptx" | "image" | "archive" | "link"
+  mimeType      String?
+  fileSize      String?
+  duration      String?
+  isFreePreview Boolean          @default(false)
+  isHidden      Boolean          @default(false)
+  position      Int              @default(0)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  progress      LessonProgress[]
+  reports       LessonReport[]
 
   @@index([courseId])
   @@index([parentId])
+  @@index([driveFileId])
 }
 
 model LessonProgress {
@@ -60,10 +92,113 @@ model LessonProgress {
   lesson       CourseNode @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   completed    Boolean    @default(false)
   lastPosition Float      @default(0)
+  isBookmarked Boolean    @default(false)
+  note         String?
   completedAt  DateTime?
   updatedAt    DateTime   @updatedAt
 
   @@unique([userId, lessonId])
   @@index([userId])
   @@index([lessonId])
+  @@index([userId, updatedAt])
+}
+
+model Enrollment {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId  String
+  course    Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  source    String    @default("purchase") // "purchase" | "combo" | "admin_grant"
+  orderId   String?
+  grantedAt DateTime  @default(now())
+  expiresAt DateTime?
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
+}
+
+model Combo {
+  id            String      @id @default(cuid())
+  title         String
+  description   String
+  thumbnail     String
+  price         Int
+  originalPrice Int?
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  items         ComboItem[]
+  orders        Order[]
+
+  @@index([isActive])
+}
+
+model ComboItem {
+  id       String @id @default(cuid())
+  comboId  String
+  combo    Combo  @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  courseId String
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([comboId, courseId])
+  @@index([comboId])
+  @@index([courseId])
+}
+
+model Order {
+  id            String    @id @default(cuid())
+  orderCode     String    @unique
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId      String?
+  course        Course?   @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  comboId       String?
+  combo         Combo?    @relation(fields: [comboId], references: [id], onDelete: SetNull)
+  amount        Int
+  status        String    @default("pending") // "pending" | "paid" | "cancelled" | "failed"
+  paymentMethod String    @default("bank_transfer")
+  paymentNote   String?
+  confirmedBy   String?
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([orderCode])
+}
+
+model LessonReport {
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId    String
+  course      Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessonId    String
+  lesson      CourseNode @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  reason      String     // "video_error" | "no_permission" | "wrong_content" | "missing_material" | "other"
+  description String?
+  status      String     @default("open") // "open" | "resolved"
+  createdAt   DateTime   @default(now())
+  resolvedAt  DateTime?
+
+  @@index([status])
+  @@index([courseId])
+  @@index([lessonId])
+}
+
+model DriveSyncLog {
+  id           String   @id @default(cuid())
+  courseId     String
+  course       Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  status       String   // "success" | "failed"
+  addedCount   Int      @default(0)
+  updatedCount Int      @default(0)
+  removedCount Int      @default(0)
+  summary      String?
+  createdAt    DateTime @default(now())
+
+  @@index([courseId])
 }

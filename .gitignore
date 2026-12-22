@@ -21,3 +21,14 @@ Backend/community-settings.json
 *.log
 .DS_Store
 Thumbs.db
+
+# Uploaded media (lưu trên VPS qua Docker Bind Mount)
+uploads/
+
+# Google Service Account JSON (tuyệt đối không commit)
+google-service-account.json
+*.service-account.json
+
+# Backup files
+*.bak
+*.db.bak

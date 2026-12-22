@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { AuthProvider } from '@/lib/auth';
+import { DialogProvider } from '@/components/ui/DialogProvider';
 
 export const metadata: Metadata = {
   title: 'CourseFree — Nền Tảng Học Trực Tuyến Tối Giản',
@@ -25,7 +26,9 @@ export default function RootLayout({
       </head>
       <body className="bg-[#F8FAFC] text-slate-900 min-h-screen selection:bg-blue-100 selection:text-blue-900 antialiased">
         <AuthProvider>
-          <AppLayout>{children}</AppLayout>
+          <DialogProvider>
+            <AppLayout>{children}</AppLayout>
+          </DialogProvider>
         </AuthProvider>
       </body>
     </html>

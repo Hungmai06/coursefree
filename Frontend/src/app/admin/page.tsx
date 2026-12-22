@@ -19,9 +19,30 @@ import {
   Send,
   MessageSquare,
   Save,
+  HardDrive,
+  RefreshCw,
+  LayoutDashboard,
+  Package,
+  KeyRound,
+  Users,
+  Flag,
+  Settings,
+  Search,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Button } from '@/components/ui/Button';
+import { useDialog } from '@/components/ui/DialogProvider';
+import {
+  AdminCombosTab,
+  AdminOrdersTab,
+  AdminReportsTab,
+  AdminOverviewTab,
+  AdminUsersTab,
+} from '@/components/admin/AdminExtraTabs';
+import { AdminMediaTab } from '@/components/admin/AdminMediaTab';
+import { formatVnd } from '@/lib/utils';
 
 const AI_PROMPT_TEMPLATE = `Bạn là AI chuyên phân tích cấu trúc khóa học.
 
@@ -81,27 +102,54 @@ Output:
 
 export default function AdminPage() {
   const { user, isAdmin } = useAuth();
+  const { showAlert, showConfirm } = useDialog();
   const [courses, setCourses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // New course state
+  const [adminTab, setAdminTab] = useState<'overview' | 'courses' | 'combos' | 'orders' | 'users' | 'reports' | 'media' | 'settings'>('courses');
+  const [uploadingThumb, setUploadingThumb] = useState(false);
+  const [courseTypeFilter, setCourseTypeFilter] = useState<'all' | 'free' | 'paid'>('all');
+  const [courseSearch, setCourseSearch] = useState('');
+  const [prefillGrantEmail, setPrefillGrantEmail] = useState('');
+  const [editingCourse, setEditingCourse] = useState<any | null>(null);
+  const [savingQuickEdit, setSavingQuickEdit] = useState(false);
+
+  // New course state (mặc định khóa học có phí 29.000đ)
   const [newCourse, setNewCourse] = useState({
     title: '',
     category: 'Lập trình',
+    description: '',
+    thumbnail: '',
+    isFree: false,
+    price: '29000',
+    originalPrice: '',
   });
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [customCategoryName, setCustomCategoryName] = useState('');
+
+  // Drive Scan state
+  const [driveUrl, setDriveUrl] = useState('');
+  const [driveScanning, setDriveScanning] = useState(false);
+  const [driveScanInfo, setDriveScanInfo] = useState<{
+    folderId: string;
+    tree: any[];
+    totalLessons: number;
+    totalDuration: string | null;
+    duplicatesSkipped: number;
+  } | null>(null);
+  const [driveScanError, setDriveScanError] = useState('');
 
   // AI Structure JSON state
   const [structureJson, setStructureJson] = useState('');
   const [showPromptDetails, setShowPromptDetails] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
-  // Community Links (Zalo & Telegram) state
+  // Community & Contact Links state
   const [zaloUrl, setZaloUrl] = useState('');
   const [telegramUrl, setTelegramUrl] = useState('');
+  const [contactPageUrl, setContactPageUrl] = useState('');
   const [savingCommunity, setSavingCommunity] = useState(false);
   const [communitySaved, setCommunitySaved] = useState(false);
 
@@ -124,6 +172,7 @@ export default function AdminPage() {
         const data = await res.json();
         setZaloUrl(data.zaloUrl || '');
         setTelegramUrl(data.telegramUrl || '');
+        setContactPageUrl(data.contactPageUrl || '');
       }
     } catch (e) {}
   };
@@ -140,7 +189,7 @@ export default function AdminPage() {
       const res = await fetch('/api/config/community', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ zaloUrl, telegramUrl }),
+        body: JSON.stringify({ zaloUrl, telegramUrl, contactPageUrl }),
       });
       if (res.ok) {
         setCommunitySaved(true);
@@ -153,13 +202,19 @@ export default function AdminPage() {
     }
   };
 
-  // Tổng hợp tất cả danh mục hiện có từ DB và các danh mục chuẩn
+  // Tổng hợp tất cả danh mục chuẩn đa ngành
   const existingCategories = useMemo(() => {
     return Array.from(
       new Set([
+        'Kế toán',
+        'Marketing',
+        'Kinh doanh',
         'Lập trình',
+        'AI',
         'Ngoại ngữ',
         'Thiết kế',
+        'Tin học văn phòng',
+        'Khác',
         ...courses.map((c) => c.category).filter(Boolean),
       ])
     );
@@ -229,6 +284,49 @@ export default function AdminPage() {
     setTimeout(() => setCopiedPrompt(false), 2000);
   };
 
+  const handleScanDrive = async () => {
+    if (!driveUrl.trim()) return;
+    setDriveScanning(true);
+    setDriveScanError('');
+    setDriveScanInfo(null);
+    try {
+      const res = await fetch('/api/admin/drive/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driveUrl: driveUrl.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDriveScanError(data.error || 'Không thể quét thư mục Drive');
+        return;
+      }
+      setDriveScanInfo(data);
+    } catch {
+      setDriveScanError('Lỗi kết nối khi quét Google Drive');
+    } finally {
+      setDriveScanning(false);
+    }
+  };
+
+  const handleSyncDriveCourse = async (courseId: string) => {
+    const res = await fetch(`/api/admin/drive/sync/${courseId}`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      await showAlert({
+        title: 'Đồng bộ Google Drive',
+        message: `Đồng bộ thành công: +${data.addedCount} mới, ${data.updatedCount} cập nhật, ${data.removedCount} file ẩn.`,
+        variant: 'success',
+      });
+      loadCourses();
+    } else {
+      await showAlert({
+        title: 'Đồng bộ thất bại',
+        message: data.error || 'Đồng bộ Drive thất bại.',
+        variant: 'danger',
+      });
+    }
+  };
+
   const handleCreateCourse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCourse.title.trim()) return;
@@ -238,7 +336,11 @@ export default function AdminPage() {
       : newCourse.category;
 
     if (!finalCategory) {
-      alert('Vui lòng nhập hoặc chọn danh mục cho khóa học');
+      await showAlert({
+        title: 'Thiếu danh mục',
+        message: 'Vui lòng nhập hoặc chọn danh mục cho khóa học.',
+        variant: 'warning',
+      });
       return;
     }
 
@@ -250,7 +352,18 @@ export default function AdminPage() {
         body: JSON.stringify({
           title: newCourse.title.trim(),
           category: finalCategory,
-          structureJson: structureJson.trim() || undefined,
+          description: newCourse.description.trim(),
+          thumbnail: newCourse.thumbnail.trim() || undefined,
+          isFree: newCourse.isFree,
+          price: newCourse.isFree ? 0 : Number(newCourse.price) || 29000,
+          originalPrice:
+            !newCourse.isFree && newCourse.originalPrice
+              ? Number(newCourse.originalPrice)
+              : null,
+          driveFolderId: driveScanInfo?.folderId || undefined,
+          duration: driveScanInfo?.totalDuration || undefined,
+          tree: driveScanInfo?.tree || undefined,
+          structureJson: !driveScanInfo ? structureJson.trim() || undefined : undefined,
         }),
       });
 
@@ -259,14 +372,26 @@ export default function AdminPage() {
         setNewCourse({
           title: '',
           category: finalCategory,
+          description: '',
+          thumbnail: '',
+          isFree: true,
+          price: '29000',
+          originalPrice: '',
         });
+        setDriveUrl('');
+        setDriveScanInfo(null);
+        setDriveScanError('');
         setStructureJson('');
         setIsCustomCategory(false);
         setCustomCategoryName('');
         loadCourses();
       } else {
         const err = await res.json();
-        alert(err.error || 'Có lỗi xảy ra khi tạo khóa học');
+        await showAlert({
+          title: 'Lỗi tạo khóa học',
+          message: err.error || 'Có lỗi xảy ra khi tạo khóa học.',
+          variant: 'danger',
+        });
       }
     } catch (err) {
       console.error(err);
@@ -276,7 +401,13 @@ export default function AdminPage() {
   };
 
   const handleDeleteCourse = async (id: string, title: string) => {
-    if (!confirm(`Bạn có chắc chắn muốn xóa khóa học "${title}"?`)) return;
+    const ok = await showConfirm({
+      title: 'Xóa khóa học',
+      message: `Bạn có chắc chắn muốn xóa khóa học "${title}"?`,
+      confirmText: 'Xóa khóa học',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       const res = await fetch(`/api/courses/${id}`, { method: 'DELETE' });
       if (res.ok) {
@@ -284,6 +415,67 @@ export default function AdminPage() {
       }
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const handleUploadThumbnail = async (
+    file: File | undefined,
+    onDone: (relativeUrl: string) => void
+  ) => {
+    if (!file) return;
+    setUploadingThumb(true);
+    try {
+      const form = new FormData();
+      form.append('image', file);
+      const res = await fetch('/api/admin/upload-image', { method: 'POST', body: form });
+      const data = await res.json();
+      if (res.ok && data.url) {
+        onDone(data.url);
+      } else {
+        await showAlert({
+          title: 'Upload ảnh thất bại',
+          message: data.error || 'Không thể tải ảnh lên.',
+          variant: 'danger',
+        });
+      }
+    } finally {
+      setUploadingThumb(false);
+    }
+  };
+
+  const handleSaveQuickEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCourse) return;
+    try {
+      setSavingQuickEdit(true);
+      const res = await fetch(`/api/courses/${editingCourse.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: editingCourse.title,
+          category: editingCourse.category,
+          description: editingCourse.description || '',
+          thumbnail: editingCourse.thumbnail || '',
+          isFree: Boolean(editingCourse.isFree),
+          price: editingCourse.isFree ? 0 : Math.max(0, Number(editingCourse.price) || 29000),
+          originalPrice:
+            !editingCourse.isFree && editingCourse.originalPrice
+              ? Math.max(0, Number(editingCourse.originalPrice))
+              : null,
+        }),
+      });
+      if (res.ok) {
+        setEditingCourse(null);
+        loadCourses();
+      } else {
+        await showAlert({
+          title: 'Cập nhật thất bại',
+          message: 'Không thể cập nhật thông tin khóa học.',
+          variant: 'danger',
+        });
+      }
+    } finally {
+      setSavingQuickEdit(false);
     }
   };
 
@@ -311,15 +503,15 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="p-6 lg:p-8 max-w-5xl mx-auto space-y-6 animate-in fade-in duration-150 text-slate-900">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-150 text-slate-900">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl lg:text-2xl font-bold text-slate-900 flex items-center gap-2">
             <Sliders className="w-5 h-5 text-blue-600" />
-            Quản Trị Khóa Học
+            Trung Tâm Quản Trị Admin
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Thêm khóa học mới và quản lý nội dung bài học
+            Quản lý khóa học Free & Có phí, học viên, cấp quyền, báo lỗi và đồng bộ Google Drive
           </p>
         </div>
 
@@ -330,6 +522,9 @@ export default function AdminPage() {
             setIsCustomCategory(false);
             setCustomCategoryName('');
             setStructureJson('');
+            setDriveUrl('');
+            setDriveScanInfo(null);
+            setDriveScanError('');
             setShowAddModal(true);
           }}
           className="gap-1.5 shadow-xs"
@@ -339,139 +534,429 @@ export default function AdminPage() {
         </Button>
       </div>
 
-      {/* Cấu hình Link Nhóm Cộng Đồng (Zalo & Telegram) */}
-      <form
-        onSubmit={handleSaveCommunity}
-        className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-3"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Cài Đặt Link Cộng Đồng (Zalo & Telegram)
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              Hiển thị nút tham gia nhóm cộng đồng ở trang chủ (để trống nếu muốn ẩn kênh đó)
-            </p>
-          </div>
-          {communitySaved && (
-            <span className="text-xs font-medium text-emerald-600 flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-              <Check className="w-3.5 h-3.5" />
-              Đã lưu link cộng đồng!
-            </span>
+      {/* Bố cục Tab Cột Dọc bên trái + Nội dung bên phải */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Vertical Tabs Sidebar */}
+        <aside className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl p-2.5 shadow-xs lg:sticky lg:top-20 flex lg:flex-col gap-1 overflow-x-auto">
+          {[
+            { id: 'overview', label: 'Tổng quan hệ thống', icon: LayoutDashboard },
+            { id: 'courses', label: `Khóa học (${courses.length})`, icon: BookOpen },
+            { id: 'combos', label: 'Combo khóa học', icon: Package },
+            { id: 'orders', label: 'Đơn hàng & Cấp quyền', icon: KeyRound },
+            { id: 'users', label: 'Học viên', icon: Users },
+            { id: 'reports', label: 'Báo lỗi & Drive Logs', icon: Flag },
+            { id: 'media', label: 'Lưu trữ & Hình ảnh', icon: ImageIcon },
+            { id: 'settings', label: 'Cộng đồng & Liên hệ', icon: Settings },
+          ].map((t) => {
+            const Icon = t.icon;
+            const isActive = adminTab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setAdminTab(t.id as any)}
+                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 lg:w-full text-left ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </aside>
+
+        {/* Main Content Area */}
+        <div className="lg:col-span-9 min-w-0 space-y-6">
+          {adminTab === 'overview' && (
+            <AdminOverviewTab courses={courses} onNavigateTab={(tab) => setAdminTab(tab)} />
+          )}
+          {adminTab === 'combos' && <AdminCombosTab courses={courses} />}
+          {adminTab === 'orders' && (
+            <AdminOrdersTab courses={courses} prefillEmail={prefillGrantEmail} />
+          )}
+          {adminTab === 'users' && (
+            <AdminUsersTab
+              onQuickGrantEmail={(email) => {
+                setPrefillGrantEmail(email);
+                setAdminTab('orders');
+              }}
+            />
+          )}
+          {adminTab === 'reports' && <AdminReportsTab />}
+          {adminTab === 'media' && <AdminMediaTab />}
+
+          {adminTab === 'settings' && (
+            <form
+              onSubmit={handleSaveCommunity}
+              className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Cài Đặt Link Cộng Đồng & Trang Liên Hệ Mở Khóa
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Quản lý nhóm Zalo, Telegram ở trang chủ và Link Page/Messenger tự động nhắn tin khi học viên bấm Liên hệ mở khóa
+                  </p>
+                </div>
+                {communitySaved && (
+                  <span className="text-xs font-medium text-emerald-600 flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                    <Check className="w-3.5 h-3.5" />
+                    Đã lưu cấu hình!
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
+                    Link nhóm Zalo
+                  </label>
+                  <input
+                    type="text"
+                    value={zaloUrl}
+                    onChange={(e) => setZaloUrl(e.target.value)}
+                    placeholder="https://zalo.me/g/..."
+                    className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs text-slate-900 focus:bg-white focus:border-blue-500 outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Send className="w-3.5 h-3.5 text-sky-500" />
+                    Link nhóm Telegram
+                  </label>
+                  <input
+                    type="text"
+                    value={telegramUrl}
+                    onChange={(e) => setTelegramUrl(e.target.value)}
+                    placeholder="https://t.me/..."
+                    className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs text-slate-900 focus:bg-white focus:border-sky-500 outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5 text-indigo-600" />
+                    Link Page / Messenger mở khóa
+                  </label>
+                  <input
+                    type="text"
+                    value={contactPageUrl}
+                    onChange={(e) => setContactPageUrl(e.target.value)}
+                    placeholder="https://m.me/tenpage hoặc https://facebook.com/tenpage"
+                    className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs text-slate-900 focus:bg-white focus:border-indigo-500 outline-none"
+                  />
+                  <p className="text-[11px] text-slate-400">
+                    Khi học viên bấm &quot;Liên hệ mở khóa&quot;, hệ thống sẽ tự mở mục nhắn tin kèm sẵn tên khóa học và giá bán.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={savingCommunity}
+                  className="gap-1.5 text-xs font-semibold"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingCommunity ? 'Đang lưu...' : 'Lưu cài đặt'}
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {adminTab === 'courses' && (
+            <div className="space-y-4">
+              {/* Tìm kiếm khóa học */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h2 className="text-sm font-bold text-slate-800">
+                  Danh Sách Khóa Học ({courses.length})
+                </h2>
+
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={courseSearch}
+                    onChange={(e) => setCourseSearch(e.target.value)}
+                    placeholder="Tìm nhanh khóa học..."
+                    className="w-full h-8 bg-white border border-slate-200 rounded-lg pl-8 pr-3 text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              {/* Course List Table */}
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-mono text-[10px]">
+                      <tr>
+                        <th className="py-3 px-4">Tên khóa học</th>
+                        <th className="py-3 px-4">Danh mục</th>
+                        <th className="py-3 px-4">Học phí</th>
+                        <th className="py-3 px-4">Số bài</th>
+                        <th className="py-3 px-4 text-right">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {loading ? (
+                        <tr>
+                          <td colSpan={5} className="py-12 text-center text-slate-400">
+                            Đang tải danh sách...
+                          </td>
+                        </tr>
+                      ) : courses
+                          .filter((c) =>
+                            courseTypeFilter === 'all'
+                              ? true
+                              : courseTypeFilter === 'free'
+                              ? c.isFree
+                              : !c.isFree
+                          )
+                          .filter((c) =>
+                            !courseSearch.trim()
+                              ? true
+                              : c.title.toLowerCase().includes(courseSearch.trim().toLowerCase())
+                          ).length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-12 text-center text-slate-400">
+                            Chưa có khóa học nào phù hợp.
+                          </td>
+                        </tr>
+                      ) : (
+                        courses
+                          .filter((c) =>
+                            courseTypeFilter === 'all'
+                              ? true
+                              : courseTypeFilter === 'free'
+                              ? c.isFree
+                              : !c.isFree
+                          )
+                          .filter((c) =>
+                            !courseSearch.trim()
+                              ? true
+                              : c.title.toLowerCase().includes(courseSearch.trim().toLowerCase())
+                          )
+                          .map((course) => (
+                            <tr key={course.id} className="hover:bg-slate-50 transition-colors">
+                              <td className="py-3 px-4">
+                                <div className="font-semibold text-slate-900 line-clamp-1">
+                                  {course.title}
+                                </div>
+                                <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                                  ID: {course.id.slice(0, 10)}...
+                                </div>
+                              </td>
+                              <td className="py-3 px-4">
+                                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-50 text-blue-700 border border-blue-200 font-semibold">
+                                  {course.category}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 font-semibold whitespace-nowrap">
+                                {course.isFree ? (
+                                  <span className="text-emerald-600">Miễn phí</span>
+                                ) : (
+                                  <span className="text-slate-900">{formatVnd(course.price)}</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 font-mono text-slate-600 whitespace-nowrap">
+                                {course.totalLessons ?? 0} bài
+                              </td>
+                              <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  title="Sửa nhanh tên, giá & danh mục"
+                                  onClick={() =>
+                                    setEditingCourse({
+                                      id: course.id,
+                                      title: course.title,
+                                      category: course.category,
+                                      description: course.description || '',
+                                      thumbnail: course.thumbnail || '',
+                                      isFree: Boolean(course.isFree),
+                                      price: String(course.price ?? 29000),
+                                      originalPrice: course.originalPrice ? String(course.originalPrice) : '',
+                                    })
+                                  }
+                                  className="h-7 text-xs gap-1"
+                                >
+                                  <Settings className="w-3 h-3 text-slate-600" />
+                                  Sửa giá/TT
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  title="Đồng bộ lại từ Google Drive"
+                                  onClick={() => handleSyncDriveCourse(course.id)}
+                                  className="h-7 text-xs gap-1"
+                                >
+                                  <RefreshCw className="w-3 h-3 text-slate-600" />
+                                  Sync
+                                </Button>
+                                <Link href={`/admin/courses/${course.id}`}>
+                                  <Button variant="secondary" size="sm" className="h-7 text-xs gap-1 font-semibold">
+                                    <Edit className="w-3 h-3 text-blue-600" />
+                                    Nội dung
+                                  </Button>
+                                </Link>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                                  onClick={() => handleDeleteCourse(course.id, course.title)}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </Button>
+                              </td>
+                            </tr>
+                          ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           )}
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
-              <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-              Link nhóm Zalo
-            </label>
-            <input
-              type="text"
-              value={zaloUrl}
-              onChange={(e) => setZaloUrl(e.target.value)}
-              placeholder="https://zalo.me/g/..."
-              className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs text-slate-900 focus:bg-white focus:border-blue-500 outline-none"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
-              <Send className="w-3.5 h-3.5 text-sky-500" />
-              Link nhóm Telegram
-            </label>
-            <input
-              type="text"
-              value={telegramUrl}
-              onChange={(e) => setTelegramUrl(e.target.value)}
-              placeholder="https://t.me/..."
-              className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs text-slate-900 focus:bg-white focus:border-sky-500 outline-none"
-            />
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            disabled={savingCommunity}
-            className="gap-1.5 text-xs font-semibold"
-          >
-            <Save className="w-3.5 h-3.5 text-blue-600" />
-            {savingCommunity ? 'Đang lưu...' : 'Lưu link cộng đồng'}
-          </Button>
-        </div>
-      </form>
-
-      {/* Course List Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-mono text-[10px]">
-              <tr>
-                <th className="py-3 px-4">Tên khóa học</th>
-                <th className="py-3 px-4">Danh mục</th>
-                <th className="py-3 px-4">Số bài học</th>
-                <th className="py-3 px-4 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400">
-                    Đang tải danh sách...
-                  </td>
-                </tr>
-              ) : courses.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400">
-                    Chưa có khóa học nào. Bấm nút "Thêm Khóa Học Mới" ở trên.
-                  </td>
-                </tr>
-              ) : (
-                courses.map((course) => (
-                  <tr key={course.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900 line-clamp-1">
-                        {course.title}
-                      </div>
-                      <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                        ID: {course.id.slice(0, 10)}...
-                      </div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="inline-block px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-50 text-blue-700 border border-blue-200 font-semibold">
-                        {course.category}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-600">
-                      {course.totalLessons ?? 0} bài học
-                    </td>
-                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                      <Link href={`/admin/courses/${course.id}`}>
-                        <Button variant="secondary" size="sm" className="h-7 text-xs gap-1 font-semibold">
-                          <Edit className="w-3 h-3 text-blue-600" />
-                          Quản lý nội dung
-                        </Button>
-                      </Link>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                        onClick={() => handleDeleteCourse(course.id, course.title)}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
       </div>
+
+      {/* Modal Sửa Nhanh Thông Tin & Học Phí */}
+      {editingCourse && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-2xl p-6 relative space-y-4">
+            <button
+              onClick={() => setEditingCourse(null)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <h3 className="text-base font-bold text-slate-900">Chỉnh Sửa Thông Tin & Học Phí</h3>
+            <form onSubmit={handleSaveQuickEdit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Tên khóa học</label>
+                <input
+                  type="text"
+                  required
+                  value={editingCourse.title}
+                  onChange={(e) => setEditingCourse({ ...editingCourse, title: e.target.value })}
+                  className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Danh mục</label>
+                  <select
+                    value={editingCourse.category}
+                    onChange={(e) => setEditingCourse({ ...editingCourse, category: e.target.value })}
+                    className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-2.5"
+                  >
+                    {existingCategories.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Hình thức</label>
+                  <select
+                    value={editingCourse.isFree ? 'free' : 'paid'}
+                    onChange={(e) =>
+                      setEditingCourse({ ...editingCourse, isFree: e.target.value === 'free' })
+                    }
+                    className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-2.5"
+                  >
+                    <option value="free">Khóa học Free</option>
+                    <option value="paid">Khóa học Có phí</option>
+                  </select>
+                </div>
+              </div>
+              {!editingCourse.isFree && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Giá bán (VNĐ)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editingCourse.price}
+                      onChange={(e) => setEditingCourse({ ...editingCourse, price: e.target.value })}
+                      className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Giá gốc</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editingCourse.originalPrice}
+                      onChange={(e) =>
+                        setEditingCourse({ ...editingCourse, originalPrice: e.target.value })
+                      }
+                      className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                    />
+                  </div>
+                </div>
+              )}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mô tả ngắn</label>
+                <textarea
+                  rows={2}
+                  value={editingCourse.description}
+                  onChange={(e) =>
+                    setEditingCourse({ ...editingCourse, description: e.target.value })
+                  }
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Ảnh đại diện 16:9 (Upload lên VPS tự nén WebP hoặc dán link)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={editingCourse.thumbnail}
+                    onChange={(e) =>
+                      setEditingCourse({ ...editingCourse, thumbnail: e.target.value })
+                    }
+                    className="flex-1 h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                  />
+                  <label className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5 text-blue-600" />
+                    <span>{uploadingThumb ? 'Đang nén...' : 'Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingThumb}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        handleUploadThumbnail(file, (url) =>
+                          setEditingCourse({ ...editingCourse, thumbnail: url })
+                        );
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setEditingCourse(null)}>
+                  Hủy
+                </Button>
+                <Button type="submit" variant="primary" size="sm" disabled={savingQuickEdit}>
+                  {savingQuickEdit ? 'Đang lưu...' : 'Lưu thay đổi'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Add Course Modal with AI Structure Import */}
       {showAddModal && (
@@ -552,6 +1037,123 @@ export default function AdminPage() {
                     </select>
                   )}
                 </div>
+              </div>
+
+              {/* Học phí khóa học */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <label className="block text-slate-700 mb-1 font-semibold">Giá bán (VNĐ)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newCourse.price}
+                    onChange={(e) =>
+                      setNewCourse({ ...newCourse, isFree: false, price: e.target.value })
+                    }
+                    placeholder="29000"
+                    className="w-full h-9 bg-white border border-slate-200 rounded-lg px-3 text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 mb-1 font-semibold">Giá gốc (nếu giảm giá)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newCourse.originalPrice}
+                    onChange={(e) => setNewCourse({ ...newCourse, originalPrice: e.target.value })}
+                    placeholder="Vd: 199000"
+                    className="w-full h-9 bg-white border border-slate-200 rounded-lg px-3 text-slate-900"
+                  />
+                </div>
+              </div>
+
+              {/* Mô tả ngắn & Thumbnail */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 mb-1 font-semibold">Mô tả ngắn</label>
+                  <input
+                    type="text"
+                    value={newCourse.description}
+                    onChange={(e) => setNewCourse({ ...newCourse, description: e.target.value })}
+                    placeholder="Tóm tắt nội dung khóa học..."
+                    className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 mb-1 font-semibold">
+                    Ảnh đại diện 16:9 (Upload VPS tự nén WebP)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newCourse.thumbnail}
+                      onChange={(e) => setNewCourse({ ...newCourse, thumbnail: e.target.value })}
+                      placeholder="/uploads/courses/... hoặc https://..."
+                      className="flex-1 h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                    />
+                    <label className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{uploadingThumb ? 'Đang nén...' : 'Upload'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingThumb}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          handleUploadThumbnail(file, (url) =>
+                            setNewCourse((prev) => ({ ...prev, thumbnail: url }))
+                          );
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Import tự động từ Thư mục Google Drive */}
+              <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-2.5">
+                <div className="flex items-center gap-2 text-blue-900 font-semibold text-xs">
+                  <HardDrive className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>Import Cấu Trúc Khóa Học Từ Thư Mục Google Drive</span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={driveUrl}
+                    onChange={(e) => setDriveUrl(e.target.value)}
+                    placeholder="Dán link thư mục Google Drive (vd: https://drive.google.com/drive/folders/...)"
+                    className="flex-1 h-9 bg-white border border-blue-200 rounded-lg px-3 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={handleScanDrive}
+                    disabled={driveScanning || !driveUrl.trim()}
+                    className="h-9 px-3 shrink-0"
+                  >
+                    {driveScanning ? 'Đang quét...' : 'Quét Drive'}
+                  </Button>
+                </div>
+                {driveScanError && (
+                  <p className="text-[11px] text-rose-600 font-medium">{driveScanError}</p>
+                )}
+                {driveScanInfo && (
+                  <div className="p-2.5 rounded-lg bg-white border border-emerald-200 text-[11px] text-emerald-800 space-y-1">
+                    <p className="font-semibold">
+                      Đã quét xong: {driveScanInfo.totalLessons} bài học
+                      {driveScanInfo.totalDuration ? ` • Tổng thời lượng: ${driveScanInfo.totalDuration}` : ''}
+                      {driveScanInfo.duplicatesSkipped > 0
+                        ? ` • Bỏ qua ${driveScanInfo.duplicatesSkipped} trùng lặp`
+                        : ''}
+                    </p>
+                    <p className="text-slate-500">
+                      Bấm &quot;Tạo Khóa Học&quot; bên dưới để lưu toàn bộ cây bài học này.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Box Mẫu Prompt AI */}

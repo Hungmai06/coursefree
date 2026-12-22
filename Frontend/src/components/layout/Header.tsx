@@ -10,6 +10,8 @@ import {
   LogOut,
   X,
   AlertCircle,
+  BookOpen,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Button } from '../ui/Button';
@@ -47,6 +49,19 @@ export function Header() {
             >
               Trang chủ
             </Link>
+            {user && (
+              <Link
+                href="/my-courses"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${
+                  pathname.startsWith('/my-courses')
+                    ? 'bg-slate-100 text-slate-900 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+                Khóa học của tôi
+              </Link>
+            )}
 
             {isAdmin && (
               <Link
@@ -115,6 +130,15 @@ export function Header() {
                     <p className="font-semibold text-slate-900">{user.name}</p>
                     <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
                   </div>
+
+                  <Link
+                    href="/my-courses"
+                    onClick={() => setShowUserDropdown(false)}
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors font-medium"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+                    Khóa học của tôi
+                  </Link>
 
                   {isAdmin && (
                     <Link

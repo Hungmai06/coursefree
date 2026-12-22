@@ -84,33 +84,14 @@ function CoursesContent() {
       {/* Thống kê & Nhóm cộng đồng */}
       <CommunityStatsBar />
 
-      {/* Category Pills */}
+      {/* Category Pill: Khóa học Free */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {(categories.length > 0
-          ? categories
-          : [
-              { name: 'Tất cả', count: courses.length },
-              { name: 'Lập trình', count: 0 },
-              { name: 'Ngoại ngữ', count: 0 },
-              { name: 'Thiết kế', count: 0 },
-            ]
-        ).map((c) => {
-          const cat = c.name;
-          const isActive = selectedCategory === cat;
-          return (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer shrink-0 ${
-                isActive
-                  ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                  : 'bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 shadow-xs'
-              }`}
-            >
-              {cat}
-            </button>
-          );
-        })}
+        <button
+          onClick={() => setSelectedCategory('Khóa học Free')}
+          className="px-3.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer shrink-0 bg-blue-600 text-white font-semibold shadow-xs"
+        >
+          Khóa học Free ({courses.length})
+        </button>
       </div>
 
       {/* Courses List */}

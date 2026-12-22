@@ -3,6 +3,7 @@
 import React from 'react';
 import { GoogleLogin } from '@react-oauth/google';
 import { useAuth } from '@/lib/auth';
+import { useDialog } from '@/components/ui/DialogProvider';
 
 interface GoogleAuthButtonProps {
   onSuccess?: () => void;
@@ -11,6 +12,7 @@ interface GoogleAuthButtonProps {
 
 export function GoogleAuthButton({ onSuccess, onError }: GoogleAuthButtonProps) {
   const { loginWithCredential } = useAuth();
+  const { showAlert } = useDialog();
 
   return (
     <div className="flex justify-center w-full my-2">
@@ -21,14 +23,23 @@ export function GoogleAuthButton({ onSuccess, onError }: GoogleAuthButtonProps) 
             if (ok) {
               onSuccess?.();
             } else {
-              alert('Đăng nhập thất bại. Vui lòng thử lại!');
+              await showAlert({
+                title: 'Đăng nhập thất bại',
+                message: 'Không thể xác thực tài khoản Google. Vui lòng thử lại!',
+                variant: 'danger',
+              });
               onError?.();
             }
           }
         }}
         onError={() => {
           console.error('Google Sign-In failed');
-          alert('Không thể kết nối đến tài khoản Google. Vui lòng kiểm tra lại cấu hình Client ID và Authorized Origins (http://localhost:3000).');
+          showAlert({
+            title: 'Lỗi kết nối Google',
+            message:
+              'Không thể kết nối đến tài khoản Google. Vui lòng kiểm tra lại cấu hình Client ID và Authorized Origins.',
+            variant: 'danger',
+          });
           onError?.();
         }}
         useOneTap={false}

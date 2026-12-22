@@ -2,39 +2,65 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Play, Code2, Languages, Palette, LayoutGrid, Clock, ArrowRight, Sparkles, BookOpen } from 'lucide-react';
+import {
+  Play,
+  ArrowRight,
+  Search,
+  Package,
+  MessageCircle,
+  CheckCircle2,
+  BookOpen,
+} from 'lucide-react';
 import { CourseCard } from '@/components/course/CourseCard';
 import { CommunityStatsBar } from '@/components/course/CommunityStatsBar';
-import { CourseWithStats } from '@/lib/types';
+import { CourseWithStats, ComboPackage } from '@/lib/types';
 import { useAuth } from '@/lib/auth';
+import { useDialog } from '@/components/ui/DialogProvider';
+import { Button } from '@/components/ui/Button';
+import { formatVnd, calcDiscountPercent, openAdminContactMessage } from '@/lib/utils';
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const { showAlert } = useDialog();
   const [courses, setCourses] = useState<CourseWithStats[]>([]);
+  const [combos, setCombos] = useState<ComboPackage[]>([]);
   const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
   const [activeCategory, setActiveCategory] = useState<string>('Tất cả');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [lastLearningItem, setLastLearningItem] = useState<any>(null);
+  const [contactPageUrl, setContactPageUrl] = useState('');
 
   useEffect(() => {
-    async function loadData() {
+    const timer = setTimeout(async () => {
       try {
         setLoading(true);
-        const [cRes, catRes] = await Promise.all([
-          fetch(`/api/courses?category=${encodeURIComponent(activeCategory)}`),
-          fetch('/api/categories'),
+        const [cRes, catRes, comboRes, cfgRes] = await Promise.all([
+          fetch(
+            `/api/courses?mode=all&category=${encodeURIComponent(
+              activeCategory
+            )}&search=${encodeURIComponent(search)}`
+          ),
+          fetch('/api/categories?mode=all'),
+          fetch('/api/combos'),
+          fetch('/api/config/community'),
         ]);
 
         if (cRes.ok) setCourses(await cRes.json());
         if (catRes.ok) setCategories(await catRes.json());
+        if (comboRes.ok) setCombos(await comboRes.json());
+        if (cfgRes.ok) {
+          const cfg = await cfgRes.json();
+          setContactPageUrl(cfg.contactPageUrl || cfg.zaloUrl || cfg.telegramUrl || '');
+        }
       } catch (e) {
         console.error(e);
       } finally {
         setLoading(false);
       }
-    }
-    loadData();
-  }, [activeCategory]);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [activeCategory, search, user?.id]);
 
   // Tải nhật ký học tập gần nhất của user đã đăng nhập
   useEffect(() => {
@@ -44,7 +70,7 @@ export default function DashboardPage() {
         return;
       }
       try {
-        const res = await fetch(`/api/user/history?userId=${encodeURIComponent(user.id)}`);
+        const res = await fetch('/api/user/history');
         if (res.ok) {
           const data = await res.json();
           setLastLearningItem(data.lastLesson || null);
@@ -56,9 +82,19 @@ export default function DashboardPage() {
     loadUserHistory();
   }, [user?.id]);
 
+  const handleContactUnlock = (title: string, price: number) => {
+    openAdminContactMessage(
+      contactPageUrl,
+      title,
+      formatVnd(price),
+      user?.email,
+      (msg) => showAlert({ title: 'Liên hệ Admin', message: msg, variant: 'info' })
+    );
+  };
+
   return (
     <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-150">
-      {/* Thống kê học viên & Nhóm cộng đồng */}
+      {/* Cộng đồng Zalo & Telegram */}
       <CommunityStatsBar />
 
       {/* Banner Tiếp Tục Học Tập / Nhật Ký Học Của Bạn */}
@@ -92,7 +128,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Category Tabs: LẬP TRÌNH, NGOẠI NGỮ, THIẾT KẾ */}
+      {/* Header Thư Viện Khóa Học & Tìm kiếm */}
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
           <div>
@@ -100,44 +136,139 @@ export default function DashboardPage() {
               Thư Viện Khóa Học
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Tập trung vào chất lượng nội dung: Lập trình, Ngoại ngữ và Thiết kế
+              Đa dạng lĩnh vực: Kế toán, Marketing, Kinh doanh, Lập trình, AI, Ngoại ngữ, Thiết kế & Tin học văn phòng
             </p>
           </div>
 
-          <span className="text-xs font-mono text-slate-400">
-            {courses.length} Khóa học khả dụng
-          </span>
+          <div className="relative w-full sm:w-72">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm tên khóa học..."
+              className="w-full h-9 bg-white border border-slate-200 rounded-xl pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 shadow-xs"
+            />
+          </div>
         </div>
 
-        {/* Category Pills */}
+        {/* Category Filter Pills */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {(categories.length > 0
-            ? categories
-            : [
-                { name: 'Tất cả', count: courses.length },
-                { name: 'Lập trình', count: 0 },
-                { name: 'Ngoại ngữ', count: 0 },
-                { name: 'Thiết kế', count: 0 },
-              ]
-          ).map((c) => {
-            const cat = c.name;
-            const isActive = activeCategory === cat;
+          {categories.map((c) => {
+            const isActive = activeCategory === c.name;
             return (
               <button
-                key={cat}
-                onClick={() => setActiveCategory(cat)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer shrink-0 ${
+                key={c.name}
+                onClick={() => setActiveCategory(c.name)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer shrink-0 flex items-center gap-1.5 ${
                   isActive
                     ? 'bg-blue-600 text-white font-semibold shadow-xs'
                     : 'bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 shadow-xs'
                 }`}
               >
-                {cat}
+                <span>{c.name}</span>
+                <span
+                  className={`text-[10px] font-mono px-1.5 rounded ${
+                    isActive ? 'bg-blue-500 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {c.count}
+                </span>
               </button>
             );
           })}
         </div>
       </div>
+
+      {/* Combo Khóa Học Tiết Kiệm (nếu có) */}
+      {combos.length > 0 && activeCategory === 'Tất cả' && !search && (
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Package className="w-5 h-5 text-blue-600" />
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+              Combo Khóa Học Tiết Kiệm
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {combos.map((combo) => {
+              const discount = calcDiscountPercent(combo.price, combo.originalPrice);
+              return (
+                <div
+                  key={combo.id}
+                  className="bg-white border border-blue-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between gap-4 hover:shadow-md transition-all"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                          COMBO {combo.courses.length} KHÓA HỌC
+                        </span>
+                        <h3 className="text-base font-bold text-slate-900 mt-1.5">{combo.title}</h3>
+                      </div>
+                      {discount > 0 && (
+                        <span className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold shrink-0">
+                          -{discount}%
+                        </span>
+                      )}
+                    </div>
+
+                    {combo.description && (
+                      <p className="text-xs text-slate-600 line-clamp-2">{combo.description}</p>
+                    )}
+
+                    <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1.5">
+                      <p className="text-[11px] font-semibold text-slate-700">Bao gồm các khóa học:</p>
+                      <ul className="space-y-1">
+                        {combo.courses.map((c) => (
+                          <li key={c.id} className="text-xs text-slate-600 flex items-center gap-2">
+                            <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            <Link href={`/courses/${c.id}`} className="hover:text-blue-600 truncate">
+                              {c.title}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-lg font-bold text-blue-600">
+                        {formatVnd(combo.price)}
+                      </span>
+                      {combo.originalPrice && combo.originalPrice > combo.price && (
+                        <span className="text-xs text-slate-400 line-through">
+                          {formatVnd(combo.originalPrice)}
+                        </span>
+                      )}
+                    </div>
+
+                    {combo.isOwned ? (
+                      <Link href="/my-courses">
+                        <Button variant="secondary" size="sm" className="gap-1.5 text-xs font-semibold text-emerald-700">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Đã sở hữu • Vào học
+                        </Button>
+                      </Link>
+                    ) : (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => handleContactUnlock(`Combo: ${combo.title}`, combo.price)}
+                        className="gap-1.5 text-xs font-semibold"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Liên hệ mở khóa Combo
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Courses Grid */}
       {loading ? (
@@ -152,7 +283,11 @@ export default function DashboardPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {courses.map((course) => (
-            <CourseCard key={course.id} course={course} />
+            <CourseCard
+              key={course.id}
+              course={course}
+              onBuyClick={(c) => handleContactUnlock(c.title, c.price)}
+            />
           ))}
         </div>
       )}

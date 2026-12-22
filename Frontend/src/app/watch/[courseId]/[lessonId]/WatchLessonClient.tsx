@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Play,
   CheckCircle2,
-  ExternalLink,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -15,378 +13,313 @@ import {
   Folder,
   PanelRightClose,
   PanelRightOpen,
-  Sparkles,
-  AlertCircle,
+  Sun,
+  Moon,
+  Maximize2,
+  Minimize2,
+  Bookmark,
+  Flag,
+  Search,
+  FileText,
+  Music,
+  Image as ImageIcon,
+  Archive,
+  FileSpreadsheet,
+  Presentation,
+  Layers,
+  X,
+  Save,
+  Check,
+  MessageCircle,
 } from 'lucide-react';
-import { VideoPlayer } from '@/components/video/VideoPlayer';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/lib/auth';
 import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
+import { LessonContentViewer } from '@/components/video/LessonContentViewer';
+import { formatVnd, openAdminContactMessage } from '@/lib/utils';
 
-function isVideoLink(url?: string | null): boolean {
-  if (!url) return false;
-  const lower = url.toLowerCase();
-  if (lower.includes('youtube.com') || lower.includes('youtu.be') || lower.includes('vimeo.com')) return true;
-  if ((lower.includes('drive.google.com') || lower.includes('docs.google.com')) && lower.includes('/file/d/')) return true;
-  const exts = ['.mp4', '.webm', '.ogg', '.mov', '.m4v', '.m3u8'];
-  return exts.some((ext) => lower.includes(ext));
-}
-
-// Phân biệt Folder vs File
 function isNodeFolder(node: any): boolean {
-  if (node.children && Array.isArray(node.children) && node.children.length > 0) {
-    return true;
-  }
-  const title = (node.title || '').trim().toLowerCase();
-  const isVideoFile = /\.(mp4|mkv|webm|avi|mov|flv|wmv|m4v)$/i.test(title);
-  const isDocFile = /\.(zip|rar|7z|tar|gz|pdf|docx|xlsx|doc|txt)$/i.test(title);
-  if (isVideoFile || isDocFile) {
-    return false;
-  }
-  if (node.type === 'lesson') {
-    return false;
-  }
-  if (node.url && node.url.trim().length > 0) {
-    return false;
-  }
+  if (node.children && Array.isArray(node.children) && node.children.length > 0) return true;
+  if (node.type === 'lesson') return false;
   return node.type === 'chapter' || node.type === 'folder';
 }
 
-function countLessonsRecursive(node: any): number {
-  if (!isNodeFolder(node)) return 1;
-  if (!node.children || !Array.isArray(node.children)) return 0;
-  let count = 0;
-  for (const child of node.children) {
-    count += countLessonsRecursive(child);
+function extractLessonsFromTree(nodes: any[]): any[] {
+  const result: any[] = [];
+  function traverse(list: any[]) {
+    if (!list || !Array.isArray(list)) return;
+    for (const item of list) {
+      if (item.children && Array.isArray(item.children) && item.children.length > 0) {
+        traverse(item.children);
+      } else if (!isNodeFolder(item)) {
+        result.push(item);
+      }
+    }
   }
-  return count;
+  traverse(nodes);
+  return result;
 }
 
-// Component hiển thị sidebar đệ quy đa cấp
-function SidebarTreeNode({
-  node,
-  courseId,
-  currentLessonId,
-  completedIds,
-  isLessonUnlocked,
-}: {
-  node: any;
-  courseId: string;
-  currentLessonId: string;
-  completedIds: Set<string>;
-  isLessonUnlocked: (id: string) => boolean;
-}) {
-  const [isOpen, setIsOpen] = useState(true);
-  const isFolder = isNodeFolder(node);
-
-  // 1. NẾU LÀ FOLDER
-  if (isFolder) {
-    const lessonCount = countLessonsRecursive(node);
-
-    return (
-      <div className="space-y-1">
-        <div
-          onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 cursor-pointer select-none transition-colors"
-        >
-          <div className="flex items-center gap-2 truncate">
-            {isOpen ? (
-              <ChevronDown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            )}
-            <Folder className="w-3.5 h-3.5 text-amber-500 fill-amber-500/20 shrink-0" />
-            <span className="truncate">{node.title}</span>
-          </div>
-          <span className="text-[10px] font-mono text-slate-400 shrink-0">
-            {lessonCount}
-          </span>
-        </div>
-
-        {isOpen && node.children && (
-          <div className="border-l border-slate-200 ml-3 pl-2.5 space-y-1.5 pt-0.5">
-            {node.children.map((child: any) => (
-              <SidebarTreeNode
-                key={child.id}
-                node={child}
-                courseId={courseId}
-                currentLessonId={currentLessonId}
-                completedIds={completedIds}
-                isLessonUnlocked={isLessonUnlocked}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    );
+function getFileIcon(fileType?: string | null) {
+  switch (fileType) {
+    case 'audio':
+      return Music;
+    case 'pdf':
+    case 'docx':
+      return FileText;
+    case 'xlsx':
+      return FileSpreadsheet;
+    case 'pptx':
+      return Presentation;
+    case 'image':
+      return ImageIcon;
+    case 'archive':
+      return Archive;
+    default:
+      return PlayCircle;
   }
-
-  // 2. NẾU LÀ FILE
-  const isCurrent = String(node.id) === String(currentLessonId);
-  const isDone = completedIds.has(String(node.id));
-  const isUnlocked = isLessonUnlocked(String(node.id));
-  const isExternal = node.url && !isVideoLink(node.url);
-
-  // ĐANG HỌC
-  if (isCurrent) {
-    return (
-      <div className="bg-blue-50/80 border-l-4 border-blue-600 border-y border-r border-blue-200 rounded-r-lg p-3 shadow-xs transition-all">
-        <div className="flex items-start gap-2.5">
-          <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-            <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
-          </span>
-
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-1 mb-1">
-              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold font-mono tracking-wide uppercase bg-blue-600 text-white">
-                ▶ ĐANG HỌC
-              </span>
-              {node.duration && (
-                <span className="text-[10px] font-mono text-blue-700 font-medium">
-                  {node.duration}
-                </span>
-              )}
-            </div>
-            <p className="text-xs font-semibold text-blue-950 leading-snug line-clamp-2">
-              {node.title}
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ĐÃ HOÀN THÀNH
-  if (isDone) {
-    return (
-      <Link
-        href={`/watch/${courseId}/${node.id}`}
-        className="block p-2.5 rounded-lg bg-emerald-50/50 hover:bg-emerald-50 border border-emerald-200 transition-colors group"
-      >
-        <div className="flex items-start gap-2.5">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-1 mb-0.5">
-              <span className="text-[10px] font-mono text-emerald-700 font-semibold">
-                ✓ Đã xong
-              </span>
-              {node.duration && (
-                <span className="text-[10px] font-mono text-slate-400">
-                  {node.duration}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-800 group-hover:text-blue-600 leading-snug line-clamp-2 transition-colors">
-              {node.title}
-            </p>
-          </div>
-        </div>
-      </Link>
-    );
-  }
-
-  // ĐÃ MỞ KHÓA
-  if (isUnlocked) {
-    return (
-      <Link
-        href={`/watch/${courseId}/${node.id}`}
-        className="block p-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 hover:border-blue-300 transition-colors group shadow-2xs"
-      >
-        <div className="flex items-start gap-2.5">
-          {isExternal ? (
-            <ExternalLink className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-          ) : (
-            <PlayCircle className="w-4 h-4 text-slate-400 group-hover:text-blue-600 shrink-0 mt-0.5 transition-colors" />
-          )}
-
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-1 mb-0.5">
-              <span className="text-[10px] font-mono text-slate-400">
-                {isExternal ? 'Tài liệu' : 'Chưa học'}
-              </span>
-              {node.duration && (
-                <span className="text-[10px] font-mono text-slate-400">
-                  {node.duration}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-700 group-hover:text-blue-600 leading-snug line-clamp-2 transition-colors font-medium">
-              {node.title}
-            </p>
-          </div>
-        </div>
-      </Link>
-    );
-  }
-
-  // ĐANG KHÓA
-  return (
-    <div
-      className="p-2.5 rounded-lg bg-slate-100/70 border border-slate-200 cursor-not-allowed select-none group"
-      title="Cần học xong bài trước và đánh dấu hoàn thành để mở khóa bài này"
-    >
-      <div className="flex items-start gap-2.5">
-        <div className="w-5 h-5 rounded-md bg-slate-200 border border-slate-300 flex items-center justify-center shrink-0 mt-0.5">
-          <Lock className="w-3 h-3 text-slate-500" />
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-1 mb-0.5">
-            <span className="text-[10px] font-mono text-slate-600 font-medium">
-              Chưa mở khóa
-            </span>
-            {node.duration && (
-              <span className="text-[10px] font-mono text-slate-500">
-                {node.duration}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-700 font-medium leading-snug line-clamp-2">
-            {node.title}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-interface WatchLessonClientProps {
-  courseId: string;
-  courseTitle: string;
-  tree: any[];
-  currentLesson: any;
-  chapterTitle?: string;
-  initialCompleted: boolean;
-  initialLastPosition: number;
-  allLessonsFlat: { id: string; title: string; courseId: string; completed?: boolean }[];
 }
 
 export function WatchLessonClient({
   courseId,
-  courseTitle,
-  tree,
-  currentLesson,
-  chapterTitle,
-  initialCompleted,
-  initialLastPosition,
-  allLessonsFlat,
-}: WatchLessonClientProps) {
-  const router = useRouter();
-  const { user, isAuthLoaded, isGoogleConfigured, isAdmin } = useAuth();
+  lessonId: initialLessonId,
+}: {
+  courseId: string;
+  lessonId: string;
+}) {
+  const { user, isAuthLoaded, isGoogleConfigured } = useAuth();
+  const [activeLessonId, setActiveLessonId] = useState(initialLessonId);
+
+  // Dữ liệu từ API bảo mật /api/watch/:courseId/:lessonId
+  const [loading, setLoading] = useState(true);
+  const [watchData, setWatchData] = useState<any>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [courseSummaryForBuy, setCourseSummaryForBuy] = useState<any>(null);
+  const [contactPageUrl, setContactPageUrl] = useState('');
+
+  // Preferences (Dark Mode, Focus/Theater Mode, Sidebar)
+  const [darkMode, setDarkMode] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  const activeUserId = user?.id || '';
+  // Sidebar search & filter
+  const [lessonSearch, setLessonSearch] = useState('');
+  const [lessonFilter, setLessonFilter] = useState<'all' | 'uncompleted' | 'completed' | 'bookmarked'>('all');
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
 
-  // Tập hợp các bài học đã hoàn thành
-  const [completedIds, setCompletedIds] = useState<Set<string>>(() => {
-    const set = new Set<string>();
-    for (const l of allLessonsFlat) {
-      if (l.completed) set.add(String(l.id));
-    }
-    if (initialCompleted) set.add(String(currentLesson.id));
-    return set;
-  });
+  // Progress & Notes
+  const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
+  const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
+  const [noteText, setNoteText] = useState('');
+  const [noteSaved, setNoteSaved] = useState(false);
+  const [activeTab, setActiveTab] = useState<'overview' | 'materials' | 'notes'>('overview');
 
-  // Khi user đăng nhập thành công, tải tiến độ học riêng của user đó & ghi nhận bài đang học
+  // Report modal
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportReason, setReportReason] = useState('video_error');
+  const [reportDesc, setReportDesc] = useState('');
+  const [reportSent, setReportSent] = useState(false);
+
+  // Load saved UI preferences
   useEffect(() => {
-    if (!user?.id || !currentLesson?.id) return;
+    try {
+      setDarkMode(localStorage.getItem('cf_dark_mode') === '1');
+      setFocusMode(localStorage.getItem('cf_focus_mode') === '1');
+    } catch {}
+  }, []);
 
-    fetch(`/api/courses/${courseId}?userId=${encodeURIComponent(user.id)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && Array.isArray(data.nodes)) {
-          const userCompleted = new Set<string>();
-          for (const node of data.nodes) {
-            if (Array.isArray(node.progress) && node.progress.some((p: any) => p.completed)) {
-              userCompleted.add(String(node.id));
-            }
-          }
-          setCompletedIds(userCompleted);
+  const toggleDarkMode = () => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('cf_dark_mode', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  };
+
+  const toggleFocusMode = () => {
+    setFocusMode((prev) => {
+      const next = !prev;
+      if (next) setSidebarOpen(false);
+      else setSidebarOpen(true);
+      try {
+        localStorage.setItem('cf_focus_mode', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  };
+
+  const loadLessonData = async (targetLessonId: string) => {
+    if (!user?.id) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setAccessDenied(false);
+      const res = await fetch(`/api/watch/${courseId}/${targetLessonId}`);
+
+      if (res.status === 403) {
+        setAccessDenied(true);
+        const [cRes, cfgRes] = await Promise.all([
+          fetch(`/api/courses/${courseId}`),
+          fetch('/api/config/community'),
+        ]);
+        if (cRes.ok) setCourseSummaryForBuy(await cRes.json());
+        if (cfgRes.ok) {
+          const cfg = await cfgRes.json();
+          setContactPageUrl(cfg.contactPageUrl || cfg.zaloUrl || cfg.telegramUrl || '');
         }
-      })
-      .catch(() => {});
+        return;
+      }
 
-    fetch('/api/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: user.id,
-        lessonId: currentLesson.id,
-        lastPosition: initialLastPosition || 0,
-      }),
-    }).catch(() => {});
-  }, [currentLesson?.id, user?.id, courseId]);
+      if (res.ok) {
+        const data = await res.json();
+        setWatchData(data);
+        setNoteText(data.currentLesson?.note || '');
 
-  const isCompleted = completedIds.has(String(currentLesson.id));
+        const flat = extractLessonsFromTree(data.tree || []);
+        const compSet = new Set<string>();
+        const bookSet = new Set<string>();
+        for (const item of flat) {
+          if (item.progress?.completed) compSet.add(String(item.id));
+          if (item.progress?.isBookmarked) bookSet.add(String(item.id));
+        }
+        if (data.currentLesson?.completed) compSet.add(String(data.currentLesson.id));
+        if (data.currentLesson?.isBookmarked) bookSet.add(String(data.currentLesson.id));
+        setCompletedIds(compSet);
+        setBookmarkedIds(bookSet);
 
-  // Vị trí của bài hiện tại trong danh sách phẳng
-  const currentIndex = allLessonsFlat.findIndex((l) => String(l.id) === String(currentLesson.id));
+        // Tự động lưu bài học gần nhất khi chuyển bài
+        fetch('/api/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lessonId: targetLessonId }),
+        }).catch(() => {});
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isAuthLoaded && user?.id) {
+      loadLessonData(activeLessonId);
+    } else if (isAuthLoaded && !user) {
+      setLoading(false);
+    }
+  }, [isAuthLoaded, user?.id, courseId, activeLessonId]);
+
+  const switchLesson = (newLessonId: string) => {
+    if (newLessonId === activeLessonId) return;
+    setActiveLessonId(newLessonId);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `/watch/${courseId}/${newLessonId}`);
+    }
+  };
+
+  const allLessonsFlat = useMemo(() => {
+    return extractLessonsFromTree(watchData?.tree || []);
+  }, [watchData?.tree]);
+
+  const currentIndex = allLessonsFlat.findIndex((l) => String(l.id) === String(activeLessonId));
   const prevLesson = currentIndex > 0 ? allLessonsFlat[currentIndex - 1] : null;
   const nextLesson =
     currentIndex !== -1 && currentIndex < allLessonsFlat.length - 1
       ? allLessonsFlat[currentIndex + 1]
       : null;
 
-  // Tính toán tiến độ học
-  const totalLessons = allLessonsFlat.length;
-  const completedCount = completedIds.size;
-  const progressPercent =
-    totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
-
-  // Quy tắc mở khóa tuần tự:
-  const isLessonUnlocked = (lessonId: string): boolean => {
-    const idStr = String(lessonId);
-    const idx = allLessonsFlat.findIndex((l) => String(l.id) === idStr);
-    if (idx <= 0) return true;
-    const prev = allLessonsFlat[idx - 1];
-    return completedIds.has(String(prev.id));
+  // Mở full tất cả bài học khi đã có quyền (hasAccess); nếu chưa sở hữu chỉ cho học thử bài đầu tiên hoặc bài isFreePreview
+  const isLessonUnlocked = (id: string) => {
+    if (watchData?.hasAccess || watchData?.course?.isFree) return true;
+    const idx = allLessonsFlat.findIndex((l) => String(l.id) === String(id));
+    if (idx === 0) return true;
+    return Boolean(allLessonsFlat[idx]?.isFreePreview);
   };
 
-  const isCurrentLessonUnlocked = isLessonUnlocked(currentLesson.id);
-  const isNextLessonUnlocked = nextLesson ? isLessonUnlocked(nextLesson.id) : false;
+  const isCurrentCompleted = completedIds.has(String(activeLessonId));
+  const isCurrentBookmarked = bookmarkedIds.has(String(activeLessonId));
+  const totalLessons = allLessonsFlat.length;
+  const completedCount = completedIds.size;
+  const progressPercent = totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
 
-  const handleToggleCompleted = async () => {
-    const nextState = !isCompleted;
-
-    setCompletedIds((prev) => {
-      const nextSet = new Set(prev);
-      if (nextState) {
-        nextSet.add(String(currentLesson.id));
-      } else {
-        nextSet.delete(String(currentLesson.id));
-      }
-      return nextSet;
-    });
-
+  const materialsList = useMemo(() => {
+    const list: { title: string; url?: string }[] = [];
     try {
-      await fetch('/api/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: activeUserId,
-          lessonId: currentLesson.id,
-          completed: nextState,
-        }),
-      });
-    } catch (e) {
-      console.error(e);
+      if (watchData?.course?.materials) {
+        const parsed = JSON.parse(watchData.course.materials);
+        if (Array.isArray(parsed)) list.push(...parsed);
+      }
+    } catch {}
+    return list;
+  }, [watchData?.course?.materials]);
+
+  const handleToggleComplete = async () => {
+    const nextState = !isCurrentCompleted;
+    setCompletedIds((prev) => {
+      const next = new Set(prev);
+      if (nextState) next.add(String(activeLessonId));
+      else next.delete(String(activeLessonId));
+      return next;
+    });
+    await fetch('/api/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lessonId: activeLessonId, completed: nextState }),
+    }).catch(() => {});
+  };
+
+  const handleToggleBookmark = async () => {
+    const nextState = !isCurrentBookmarked;
+    setBookmarkedIds((prev) => {
+      const next = new Set(prev);
+      if (nextState) next.add(String(activeLessonId));
+      else next.delete(String(activeLessonId));
+      return next;
+    });
+    await fetch('/api/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lessonId: activeLessonId, isBookmarked: nextState }),
+    }).catch(() => {});
+  };
+
+  const handleSaveNote = async () => {
+    const res = await fetch('/api/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lessonId: activeLessonId, note: noteText }),
+    });
+    if (res.ok) {
+      setNoteSaved(true);
+      setTimeout(() => setNoteSaved(false), 2000);
     }
   };
 
-  const handlePositionUpdate = async (seconds: number) => {
-    if (!user?.id) return;
-    try {
-      await fetch('/api/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user.id,
-          lessonId: currentLesson.id,
-          lastPosition: seconds,
-        }),
-      });
-    } catch (e) {}
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        courseId,
+        lessonId: activeLessonId,
+        reason: reportReason,
+        description: reportDesc,
+      }),
+    });
+    if (res.ok) {
+      setReportSent(true);
+      setTimeout(() => {
+        setShowReportModal(false);
+        setReportSent(false);
+        setReportDesc('');
+      }, 1500);
+    }
   };
 
   if (!isAuthLoaded) {
@@ -397,43 +330,74 @@ export function WatchLessonClient({
     );
   }
 
-  // BẮT BUỘC ĐĂNG NHẬP KHI HỌC
+  // Bắt buộc đăng nhập khi học
   if (!user) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4">
         <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-8 text-center space-y-5 shadow-xl">
-          <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mx-auto text-blue-600 shadow-xs">
+          <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mx-auto text-blue-600">
             <Lock className="w-7 h-7" />
           </div>
-
           <div className="space-y-1.5">
             <h2 className="text-lg font-bold text-slate-900">Yêu Cầu Đăng Nhập Để Học</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Vui lòng đăng nhập bằng tài khoản Google của bạn để mở khóa nội dung bài học và lưu lại tiến độ học tập.
+              Vui lòng đăng nhập tài khoản Google để xác thực quyền học và lưu tiến độ bài học của bạn.
             </p>
           </div>
-
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-left">
-            <p className="text-[11px] text-slate-400 font-mono uppercase">Khóa học đang chọn</p>
-            <p className="text-xs font-bold text-slate-800 truncate mt-0.5">{courseTitle}</p>
-            <p className="text-[11px] text-blue-600 truncate mt-0.5">{currentLesson?.title}</p>
-          </div>
-
           {isGoogleConfigured ? (
             <div className="py-1 flex justify-center">
               <GoogleAuthButton />
             </div>
           ) : (
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800">
-              Chưa cấu hình Google Client ID trong file .env.local.
+              Chưa cấu hình Google Client ID trong Frontend/.env.local.
             </div>
           )}
+          <Link href={`/courses/${courseId}`} className="inline-block">
+            <Button variant="ghost" size="sm" className="text-xs text-slate-500 gap-1">
+              <ChevronLeft className="w-3.5 h-3.5" /> Quay lại khóa học
+            </Button>
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
-          <div className="pt-2 border-t border-slate-100">
+  // Chưa mua khóa học có phí
+  if (accessDenied) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4">
+        <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-8 text-center space-y-5 shadow-xl">
+          <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-600">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-bold text-slate-900">Khóa Học Yêu Cầu Sở Hữu</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Bạn chưa sở hữu khóa học <strong>{courseSummaryForBuy?.title || ''}</strong>. Vui lòng mua khóa học để mở khóa toàn bộ video và tài liệu.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2 justify-center">
+            {courseSummaryForBuy && (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() =>
+                  openAdminContactMessage(
+                    contactPageUrl,
+                    courseSummaryForBuy.title,
+                    formatVnd(courseSummaryForBuy.price),
+                    user?.email
+                  )
+                }
+                className="gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" /> Liên hệ Admin mở khóa
+              </Button>
+            )}
             <Link href={`/courses/${courseId}`}>
-              <Button variant="ghost" size="sm" className="text-xs text-slate-500 hover:text-slate-800 gap-1.5">
-                <ChevronLeft className="w-3.5 h-3.5" />
-                Quay lại trang khóa học
+              <Button variant="secondary" size="md" className="gap-1.5">
+                <ChevronLeft className="w-4 h-4" /> Xem chi tiết khóa học
               </Button>
             </Link>
           </div>
@@ -442,296 +406,530 @@ export function WatchLessonClient({
     );
   }
 
-  return (
-    <div className="flex flex-col h-screen overflow-hidden bg-slate-100 text-slate-900">
-      {/* Top Header Navigation */}
-      <header className="h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between shrink-0 select-none z-30 shadow-xs">
-        {/* Left: Back & Course Title */}
-        <div className="flex items-center gap-3.5 min-w-0">
-          <Link
-            href={`/courses/${courseId}`}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 hover:text-slate-900 transition-all shrink-0 cursor-pointer shadow-xs"
-          >
-            <ChevronLeft className="w-4 h-4 text-blue-600" />
-            <span className="hidden sm:inline">Quay lại khóa học</span>
-          </Link>
+  const currentLesson = watchData?.currentLesson;
+  const course = watchData?.course;
 
-          <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-xs sm:text-sm font-bold text-slate-900 truncate max-w-xs md:max-w-md lg:max-w-lg">
-              {courseTitle}
-            </h1>
-            {chapterTitle && (
-              <span className="hidden xl:inline-block px-2 py-0.5 rounded text-[10px] font-mono text-blue-700 bg-blue-50 border border-blue-200 truncate max-w-[200px]">
-                {chapterTitle}
-              </span>
+  const renderSidebarTree = (nodes: any[]) => {
+    return nodes.map((node) => {
+      if (isNodeFolder(node)) {
+        const isOpen = collapsedFolders[node.id] !== true;
+        return (
+          <div key={node.id} className="space-y-1">
+            <button
+              onClick={() => setCollapsedFolders((p) => ({ ...p, [node.id]: isOpen }))}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                darkMode
+                  ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-200'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 truncate">
+                {isOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                )}
+                <Folder className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="truncate">{node.title}</span>
+              </div>
+            </button>
+            {isOpen && node.children && (
+              <div className={`pl-2.5 ml-2.5 border-l space-y-1 ${darkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+                {renderSidebarTree(node.children)}
+              </div>
             )}
           </div>
+        );
+      }
+
+      const isActive = String(node.id) === String(activeLessonId);
+      const isDone = completedIds.has(String(node.id));
+      const isBook = bookmarkedIds.has(String(node.id));
+      const unlocked = isLessonUnlocked(String(node.id));
+
+      // Filter & Search
+      if (lessonSearch.trim() && !node.title.toLowerCase().includes(lessonSearch.trim().toLowerCase())) {
+        return null;
+      }
+      if (lessonFilter === 'completed' && !isDone) return null;
+      if (lessonFilter === 'uncompleted' && isDone) return null;
+      if (lessonFilter === 'bookmarked' && !isBook) return null;
+
+      const idx = allLessonsFlat.findIndex((l) => String(l.id) === String(node.id));
+      const TypeIcon = getFileIcon(node.fileType);
+
+      return (
+        <button
+          key={node.id}
+          disabled={!unlocked}
+          onClick={() => unlocked && switchLesson(String(node.id))}
+          className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-start gap-2.5 ${
+            isActive
+              ? darkMode
+                ? 'bg-blue-900/40 border-blue-500 text-white'
+                : 'bg-blue-50 border-blue-300 text-blue-950 shadow-2xs'
+              : !unlocked
+              ? darkMode
+                ? 'bg-slate-900/40 border-slate-800 text-slate-500 cursor-not-allowed'
+                : 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+              : darkMode
+              ? 'bg-slate-900 border-slate-800 hover:border-slate-700 text-slate-300 cursor-pointer'
+              : 'bg-white border-slate-200 hover:border-blue-200 text-slate-700 cursor-pointer'
+          }`}
+        >
+          <div className="mt-0.5 shrink-0">
+            {isDone ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+            ) : !unlocked ? (
+              <Lock className="w-4 h-4 text-slate-400" />
+            ) : (
+              <TypeIcon className={`w-4 h-4 ${isActive ? 'text-blue-500' : 'text-slate-400'}`} />
+            )}
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] font-mono opacity-70">
+                Bài {idx >= 0 ? idx + 1 : ''}
+              </span>
+              <div className="flex items-center gap-1.5">
+                {isBook && <Bookmark className="w-3 h-3 text-amber-500 fill-amber-500" />}
+                {node.duration && <span className="text-[10px] font-mono opacity-70">{node.duration}</span>}
+              </div>
+            </div>
+            <p className={`text-xs leading-snug line-clamp-2 mt-0.5 ${isActive ? 'font-semibold' : 'font-medium'}`}>
+              {node.title}
+            </p>
+          </div>
+        </button>
+      );
+    });
+  };
+
+  return (
+    <div
+      className={`min-h-screen flex flex-col transition-colors ${
+        darkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
+      }`}
+    >
+      {/* Header 60px */}
+      <header
+        className={`h-[60px] px-4 lg:px-6 border-b flex items-center justify-between shrink-0 sticky top-0 z-30 ${
+          darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href={`/courses/${courseId}`}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 shrink-0 ${
+              darkMode
+                ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <ChevronLeft className="w-4 h-4 text-blue-600" />
+            <span className="hidden sm:inline">Quay lại</span>
+          </Link>
+
+          <Link href="/" className="hidden sm:flex items-center gap-1.5 shrink-0">
+            <Layers className="w-4 h-4 text-blue-600" />
+          </Link>
+
+          <h1 className="text-xs sm:text-sm font-bold truncate max-w-[180px] sm:max-w-md">
+            {course?.title || 'Đang tải khóa học...'}
+          </h1>
         </div>
 
-        {/* Right: Progress Pill & Sidebar Toggle */}
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-3 px-3 py-1 rounded-full bg-slate-50 border border-slate-200 text-xs font-mono">
-            <span className="text-slate-500 text-[11px]">Tiến độ:</span>
-            <div className="w-20 h-1.5 bg-slate-200 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-blue-600 rounded-full transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Tiến độ học tập */}
+          <div
+            className={`hidden md:flex items-center gap-2.5 px-3 py-1.5 rounded-full border text-xs font-mono ${
+              darkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="w-16 h-1.5 bg-slate-300/40 rounded-full overflow-hidden">
+              <div className="h-full bg-blue-600 rounded-full" style={{ width: `${progressPercent}%` }} />
             </div>
-            <span className="text-blue-700 font-bold text-[11px]">
+            <span className="font-bold text-blue-600">
               {completedCount}/{totalLessons} ({progressPercent}%)
             </span>
           </div>
 
+          {/* Dark Mode Toggle */}
+          <button
+            onClick={toggleDarkMode}
+            title={darkMode ? 'Chế độ sáng' : 'Chế độ tối'}
+            className={`p-2 rounded-lg border cursor-pointer ${
+              darkMode ? 'bg-slate-800 border-slate-700 text-amber-400' : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}
+          >
+            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          {/* Focus / Theater Mode */}
+          <button
+            onClick={toggleFocusMode}
+            title={focusMode ? 'Thoát chế độ tập trung' : 'Chế độ rạp chiếu / Tập trung'}
+            className={`p-2 rounded-lg border cursor-pointer hidden lg:flex ${
+              focusMode
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : darkMode
+                ? 'bg-slate-800 border-slate-700 text-slate-300'
+                : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}
+          >
+            {focusMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+
+          {/* Toggle Sidebar */}
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-            title={sidebarOpen ? 'Thu gọn danh sách bài' : 'Mở danh sách bài'}
+            title="Ẩn/Hiện danh sách bài học"
+            className={`p-2 rounded-lg border cursor-pointer ${
+              darkMode ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}
           >
-            {sidebarOpen ? (
-              <PanelRightClose className="w-4 h-4 text-blue-600" />
-            ) : (
-              <PanelRightOpen className="w-4 h-4 text-slate-500" />
-            )}
+            {sidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
           </button>
+
+          {user.image && (
+            <img
+              src={user.image}
+              alt={user.name}
+              className="w-7 h-7 rounded-full border border-slate-300 object-cover hidden sm:block"
+            />
+          )}
         </div>
       </header>
 
-      {/* Main Container */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Main Stage */}
-        <div className="flex-1 overflow-y-auto px-4 py-5 lg:px-8 lg:py-6 flex flex-col items-center custom-scrollbar">
-          <div className="w-full max-w-5xl 2xl:max-w-6xl space-y-4">
-            {!isCurrentLessonUnlocked ? (
-              <div className="aspect-video w-full bg-white border border-slate-200 rounded-2xl flex flex-col items-center justify-center p-8 text-center space-y-3 shadow-md">
-                <div className="w-14 h-14 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-500 shadow-xs">
-                  <Lock className="w-7 h-7" />
-                </div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Bài Học Này Đang Bị Khóa
-                </h2>
-                <p className="text-xs text-slate-500 max-w-md leading-relaxed">
-                  Bạn cần học xong và đánh dấu hoàn thành bài học trước đó để mở khóa bài học này.
-                </p>
-                {prevLesson && (
-                  <Link href={`/watch/${courseId}/${prevLesson.id}`}>
-                    <Button variant="primary" size="sm" className="gap-2 mt-2">
-                      <ChevronLeft className="w-4 h-4" />
-                      Quay lại: {prevLesson.title}
-                    </Button>
-                  </Link>
-                )}
-              </div>
-            ) : (
-              <VideoPlayer
-                url={currentLesson.url}
-                lessonTitle={currentLesson.title}
-                initialPosition={initialLastPosition}
-                onPositionUpdate={handlePositionUpdate}
-                onEnded={() => {
-                  if (!isCompleted) handleToggleCompleted();
-                }}
-              />
-            )}
+      {/* Main Layout: ~72% Content / ~28% Sidebar on Desktop */}
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+        {/* Content Area */}
+        <main
+          className={`flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 ${
+            sidebarOpen && !focusMode ? 'lg:w-[72%]' : 'w-full max-w-6xl mx-auto'
+          }`}
+        >
+          {loading ? (
+            <div className="aspect-video w-full rounded-2xl bg-slate-900 animate-pulse flex items-center justify-center text-xs text-slate-400">
+              Đang tải bài học...
+            </div>
+          ) : !isLessonUnlocked(activeLessonId) ? (
+            <div
+              className={`aspect-video w-full rounded-2xl border flex flex-col items-center justify-center p-6 text-center space-y-3 ${
+                darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+              }`}
+            >
+              <Lock className="w-10 h-10 text-amber-500" />
+              <h2 className="text-base font-bold">Bài học đang được khóa tuần tự</h2>
+              <p className="text-xs opacity-75 max-w-sm">
+                Hãy hoàn thành bài học liền trước và bấm &quot;Đánh dấu hoàn thành&quot; để mở khóa bài này.
+              </p>
+              {prevLesson && (
+                <Button variant="primary" size="sm" onClick={() => switchLesson(String(prevLesson.id))}>
+                  Quay lại bài trước
+                </Button>
+              )}
+            </div>
+          ) : currentLesson ? (
+            <>
+              <LessonContentViewer lesson={currentLesson} darkMode={darkMode} />
 
-            {/* Video Meta & Control Card */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-sm">
-              {/* Row 1: Tiêu đề & Nút bấm */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {chapterTitle && (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-blue-50 text-blue-700 border border-blue-200 font-semibold">
-                        {chapterTitle}
+              {/* Khu vực điều khiển dưới video */}
+              <div
+                className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
+                  darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+                }`}
+              >
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 text-xs opacity-70 flex-wrap">
+                      {watchData?.chapterTitle && <span>{watchData.chapterTitle}</span>}
+                      <span>•</span>
+                      <span className="font-mono">
+                        Bài {currentIndex + 1}/{totalLessons}
                       </span>
-                    )}
-                    {isCompleted ? (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 flex items-center gap-1 font-semibold">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        Đã hoàn thành bài học
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono text-blue-700 bg-blue-50 border border-blue-200 flex items-center gap-1 font-semibold">
-                        <Play className="w-2.5 h-2.5 fill-current" />
-                        Đang học bài này
-                      </span>
-                    )}
+                    </div>
+                    <h2 className="text-base sm:text-lg font-bold leading-snug">{currentLesson.title}</h2>
                   </div>
 
-                  <h1 className="text-base sm:text-lg lg:text-xl font-bold text-slate-900 tracking-tight leading-snug">
-                    {currentLesson.title}
-                  </h1>
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!prevLesson}
+                      onClick={() => prevLesson && switchLesson(String(prevLesson.id))}
+                      className="gap-1 text-xs"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" /> Bài trước
+                    </Button>
+
+                    <Button
+                      variant={isCurrentCompleted ? 'secondary' : 'primary'}
+                      size="sm"
+                      onClick={handleToggleComplete}
+                      className={`gap-1.5 text-xs font-semibold ${
+                        isCurrentCompleted ? 'text-emerald-600 border-emerald-300' : ''
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {isCurrentCompleted ? 'Đã hoàn thành' : 'Đánh dấu hoàn thành'}
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!nextLesson || !isLessonUnlocked(String(nextLesson.id))}
+                      onClick={() => nextLesson && switchLesson(String(nextLesson.id))}
+                      className="gap-1 text-xs"
+                    >
+                      Bài tiếp <ChevronRight className="w-3.5 h-3.5" />
+                    </Button>
+
+                    <button
+                      onClick={handleToggleBookmark}
+                      title="Lưu bài học"
+                      className={`p-2 rounded-lg border cursor-pointer ${
+                        isCurrentBookmarked
+                          ? 'bg-amber-50 border-amber-300 text-amber-600'
+                          : darkMode
+                          ? 'border-slate-700 text-slate-400'
+                          : 'border-slate-200 text-slate-500'
+                      }`}
+                    >
+                      <Bookmark className={`w-4 h-4 ${isCurrentBookmarked ? 'fill-amber-500' : ''}`} />
+                    </button>
+
+                    <button
+                      onClick={() => setShowReportModal(true)}
+                      title="Báo lỗi bài học"
+                      className={`p-2 rounded-lg border cursor-pointer ${
+                        darkMode ? 'border-slate-700 text-slate-400 hover:text-rose-400' : 'border-slate-200 text-slate-500 hover:text-rose-600'
+                      }`}
+                    >
+                      <Flag className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  {currentLesson.url && (
-                    <a
-                      href={
-                        currentLesson.url.startsWith('http://') || currentLesson.url.startsWith('https://')
-                          ? currentLesson.url
-                          : `https://${currentLesson.url}`
-                      }
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="gap-2 text-xs h-9 text-slate-700 hover:text-slate-900 border-slate-200 hover:bg-slate-50 font-semibold shadow-xs"
-                        title="Mở liên kết gốc trong tab mới"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Mở liên kết (Redirect)</span>
-                      </Button>
-                    </a>
-                  )}
-
-                  {isCurrentLessonUnlocked && (
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
-                      <Button
-                        variant={isCompleted ? 'secondary' : 'primary'}
-                        size="sm"
-                        onClick={handleToggleCompleted}
-                        className={`gap-2 shrink-0 h-9 px-4 text-xs font-semibold cursor-pointer transition-all ${
-                          isCompleted
-                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-0 shadow-xs'
-                            : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+                {/* Tabs: Tổng quan, Tài liệu (ẩn nếu trống), Ghi chú cá nhân */}
+                {!focusMode && (
+                  <div className="pt-3 border-t border-slate-200/20 space-y-4">
+                    <div className="flex items-center gap-4 border-b border-slate-200/20 text-xs font-semibold">
+                      <button
+                        onClick={() => setActiveTab('overview')}
+                        className={`pb-2 border-b-2 cursor-pointer ${
+                          activeTab === 'overview' ? 'border-blue-600 text-blue-600' : 'border-transparent opacity-60'
                         }`}
                       >
-                        <CheckCircle2 className="w-4 h-4 text-white" />
-                        <span>{isCompleted ? 'Đã hoàn thành ✓' : 'Đánh dấu đã học xong'}</span>
-                      </Button>
-                      {!isCompleted && (
-                        <span className="text-[11px] text-amber-700 font-medium bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
-                          ⚡ Đánh dấu bài này để mở khóa bài tiếp theo
-                        </span>
+                        Tổng quan
+                      </button>
+                      {materialsList.length > 0 && (
+                        <button
+                          onClick={() => setActiveTab('materials')}
+                          className={`pb-2 border-b-2 cursor-pointer ${
+                            activeTab === 'materials' ? 'border-blue-600 text-blue-600' : 'border-transparent opacity-60'
+                          }`}
+                        >
+                          Tài liệu ({materialsList.length})
+                        </button>
                       )}
+                      <button
+                        onClick={() => setActiveTab('notes')}
+                        className={`pb-2 border-b-2 cursor-pointer ${
+                          activeTab === 'notes' ? 'border-blue-600 text-blue-600' : 'border-transparent opacity-60'
+                        }`}
+                      >
+                        Ghi chú cá nhân
+                      </button>
                     </div>
-                  )}
-                </div>
-              </div>
 
-              {/* Thông báo mở khóa bài tiếp theo */}
-              {isCompleted && nextLesson && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs animate-in fade-in">
-                  <span className="text-emerald-800 flex items-center gap-2 font-semibold">
-                    <Sparkles className="w-4 h-4 text-emerald-600" />
-                    Tuyệt vời! Bạn đã hoàn thành bài này. Bài tiếp theo đã được mở khóa!
-                  </span>
-                  <Link href={`/watch/${courseId}/${nextLesson.id}`}>
-                    <span className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors inline-flex items-center gap-1 shadow-xs">
-                      Học ngay <ChevronRight className="w-3.5 h-3.5" />
-                    </span>
-                  </Link>
-                </div>
-              )}
+                    {activeTab === 'overview' && (
+                      <div className="text-xs opacity-80 space-y-1">
+                        <p>
+                          Khóa học: <strong>{course?.title}</strong>
+                        </p>
+                        <p>
+                          Bài học hiện tại: <strong>{currentLesson.title}</strong>
+                          {currentLesson.fileSize ? ` • Dung lượng: ${currentLesson.fileSize}` : ''}
+                        </p>
+                      </div>
+                    )}
 
-              {/* Row 2: Điều hướng */}
-              <div className="flex items-center justify-between pt-1 text-xs">
-                {prevLesson ? (
-                  <Link href={`/watch/${courseId}/${prevLesson.id}`}>
-                    <Button variant="outline" size="sm" className="gap-1.5 h-8 text-xs border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold shadow-xs">
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Bài trước</span>
-                    </Button>
-                  </Link>
-                ) : (
-                  <div />
+                    {activeTab === 'materials' && materialsList.length > 0 && (
+                      <div className="space-y-2">
+                        {materialsList.map((m, i) => (
+                          <div
+                            key={i}
+                            className={`flex items-center justify-between p-2.5 rounded-xl border text-xs ${
+                              darkMode ? 'border-slate-800 bg-slate-800/40' : 'border-slate-200 bg-slate-50'
+                            }`}
+                          >
+                            <span>{m.title}</span>
+                            {m.url && (
+                              <a
+                                href={m.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-600 font-semibold hover:underline"
+                              >
+                                Mở tài liệu
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {activeTab === 'notes' && (
+                      <div className="space-y-2">
+                        <textarea
+                          rows={4}
+                          value={noteText}
+                          onChange={(e) => setNoteText(e.target.value)}
+                          placeholder="Viết ghi chú cá nhân cho bài học này..."
+                          className={`w-full rounded-xl border p-3 text-xs outline-none focus:border-blue-500 ${
+                            darkMode
+                              ? 'bg-slate-950 border-slate-800 text-slate-100'
+                              : 'bg-slate-50 border-slate-200 text-slate-900'
+                          }`}
+                        />
+                        <div className="flex items-center justify-between">
+                          {noteSaved ? (
+                            <span className="text-xs text-emerald-500 flex items-center gap-1">
+                              <Check className="w-3.5 h-3.5" /> Đã lưu ghi chú
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+                          <Button variant="primary" size="sm" onClick={handleSaveNote} className="gap-1.5 text-xs">
+                            <Save className="w-3.5 h-3.5" /> Lưu ghi chú
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
-
-                <div className="text-center font-mono text-[11px] text-slate-500 hidden sm:block">
-                  Bài {currentIndex + 1} trên tổng số {totalLessons} bài học
-                </div>
-
-                {nextLesson && (
-                  isNextLessonUnlocked ? (
-                    <Link href={`/watch/${courseId}/${nextLesson.id}`}>
-                      <Button variant="primary" size="sm" className="gap-1.5 h-8 text-xs shadow-xs font-semibold">
-                        <span>Bài tiếp theo</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </Button>
-                    </Link>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled
-                      className="gap-1.5 h-8 text-xs opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200"
-                      title="Hoàn thành bài này trước để mở khóa bài tiếp theo"
-                    >
-                      <Lock className="w-3 h-3 text-slate-400" />
-                      <span>Bài tiếp theo (Đang khóa)</span>
-                    </Button>
-                  )
-                )}
               </div>
-            </div>
-          </div>
-        </div>
+            </>
+          ) : null}
+        </main>
 
-        {/* Right Sidebar: Danh Sách Bài Học */}
-        {sidebarOpen && (
-          <aside className="w-80 lg:w-96 bg-white border-l border-slate-200 flex flex-col shrink-0 select-none shadow-xs">
-            {/* Sidebar Header */}
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-              <div className="space-y-0.5 min-w-0">
-                <span className="text-[10px] font-mono tracking-wider text-slate-400 uppercase font-bold block">
-                  LỘ TRÌNH HỌC TẬP
-                </span>
-                <p className="text-xs font-bold text-slate-900 truncate">
-                  {totalLessons} bài học
-                </p>
-              </div>
-
-              <div className="text-right">
-                <span className="text-xs font-mono font-bold text-blue-700">
-                  {completedCount}/{totalLessons} hoàn thành
+        {/* Sidebar bài học (~28% Desktop, accordion/drawer below on Mobile) */}
+        {sidebarOpen && !focusMode && (
+          <aside
+            className={`lg:w-[28%] lg:min-w-[320px] lg:max-w-[400px] border-t lg:border-t-0 lg:border-l flex flex-col lg:h-[calc(100vh-60px)] lg:sticky lg:top-[60px] ${
+              darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className={`p-3.5 border-b space-y-3 ${darkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span>Nội dung khóa học</span>
+                <span className="font-mono text-blue-600">
+                  {completedCount}/{totalLessons} bài
                 </span>
               </div>
-            </div>
 
-            {/* Hộp Chú Ý Quan Trọng Mở Khóa Tuần Tự */}
-            <div className="m-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs shadow-2xs space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-amber-900">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Chú ý: Mở khóa tuần tự</span>
+              <div className="w-full h-1.5 bg-slate-200/50 rounded-full overflow-hidden">
+                <div className="h-full bg-blue-600 rounded-full transition-all" style={{ width: `${progressPercent}%` }} />
               </div>
-              <p className="text-[11px] text-amber-800 leading-relaxed">
-                Bạn cần học xong bài trước đó và bấm nút <strong>&quot;Đánh dấu đã học xong ✓&quot;</strong> thì bài học tiếp theo mới được mở khóa.
-              </p>
+
+              {/* Search */}
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={lessonSearch}
+                  onChange={(e) => setLessonSearch(e.target.value)}
+                  placeholder="Tìm bài học..."
+                  className={`w-full h-8 rounded-lg border pl-8 pr-3 text-xs outline-none focus:border-blue-500 ${
+                    darkMode ? 'bg-slate-950 border-slate-800 text-slate-100' : 'bg-slate-50 border-slate-200'
+                  }`}
+                />
+              </div>
+
+              {/* Filter Pills */}
+              <div className="flex items-center gap-1 overflow-x-auto text-[11px]">
+                {[
+                  { id: 'all', label: 'Tất cả' },
+                  { id: 'uncompleted', label: 'Chưa học' },
+                  { id: 'completed', label: 'Đã học' },
+                  { id: 'bookmarked', label: 'Đã lưu' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setLessonFilter(f.id as any)}
+                    className={`px-2.5 py-1 rounded-md font-medium cursor-pointer shrink-0 ${
+                      lessonFilter === f.id
+                        ? 'bg-blue-600 text-white'
+                        : darkMode
+                        ? 'bg-slate-800 text-slate-300'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Sidebar Lesson Tree List */}
-            <div className="flex-1 overflow-y-auto p-3 pt-0 space-y-1.5 custom-scrollbar">
-              {tree && tree.length > 0 ? (
-                tree.map((node: any) => (
-                  <SidebarTreeNode
-                    key={node.id}
-                    node={node}
-                    courseId={courseId}
-                    currentLessonId={currentLesson.id}
-                    completedIds={completedIds}
-                    isLessonUnlocked={isLessonUnlocked}
-                  />
-                ))
-              ) : (
-                allLessonsFlat.map((l: any) => (
-                  <SidebarTreeNode
-                    key={l.id}
-                    node={l}
-                    courseId={courseId}
-                    currentLessonId={currentLesson.id}
-                    completedIds={completedIds}
-                    isLessonUnlocked={isLessonUnlocked}
-                  />
-                ))
-              )}
+            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+              {renderSidebarTree(watchData?.tree || [])}
             </div>
           </aside>
         )}
       </div>
+
+      {/* Modal Báo Lỗi Bài Học */}
+      {showReportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white text-slate-900 border border-slate-200 rounded-2xl w-full max-w-md p-6 relative space-y-4 shadow-2xl">
+            <button
+              onClick={() => setShowReportModal(false)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <h3 className="text-base font-bold">Báo Lỗi Bài Học</h3>
+            <form onSubmit={handleSubmitReport} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Loại lỗi</label>
+                <select
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  className="w-full h-9 border border-slate-200 rounded-lg px-3 text-xs bg-slate-50"
+                >
+                  <option value="video_error">Video không phát được</option>
+                  <option value="no_permission">Không có quyền truy cập Drive</option>
+                  <option value="wrong_content">Video sai nội dung</option>
+                  <option value="missing_material">Tài liệu bị thiếu</option>
+                  <option value="other">Nội dung khác</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mô tả chi tiết</label>
+                <textarea
+                  rows={3}
+                  value={reportDesc}
+                  onChange={(e) => setReportDesc(e.target.value)}
+                  placeholder="Mô tả lỗi bạn gặp phải..."
+                  className="w-full border border-slate-200 rounded-lg p-3 text-xs bg-slate-50"
+                />
+              </div>
+              {reportSent ? (
+                <p className="text-xs font-semibold text-emerald-600">
+                  Đã gửi báo lỗi thành công! Admin sẽ kiểm tra sớm.
+                </p>
+              ) : (
+                <Button type="submit" variant="primary" size="sm" className="w-full font-semibold">
+                  Gửi báo lỗi
+                </Button>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
