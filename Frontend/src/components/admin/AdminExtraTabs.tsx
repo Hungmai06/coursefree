@@ -20,20 +20,68 @@ import {
   TrendingUp,
   ChevronDown,
   X,
+  Upload,
+  ExternalLink,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useDialog } from '../ui/DialogProvider';
 import { formatVnd } from '@/lib/utils';
 
 export function AdminCombosTab({ courses }: { courses: any[] }) {
-  const { showConfirm } = useDialog();
+  const { showConfirm, showAlert } = useDialog();
   const [combos, setCombos] = useState<any[]>([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [thumbnail, setThumbnail] = useState('');
+  const [uploadingThumb, setUploadingThumb] = useState(false);
   const [price, setPrice] = useState('59000');
   const [originalPrice, setOriginalPrice] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [filterCategory, setFilterCategory] = useState('Tất cả');
+  const [courseQuery, setCourseQuery] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const paidCourses = courses.filter((c) => !c.isFree);
+  const comboCategories = Array.from(
+    new Set(paidCourses.map((c) => c.category).filter(Boolean))
+  );
+  const filteredPaidCourses = paidCourses.filter((c) => {
+    const matchCat = filterCategory === 'Tất cả' || c.category === filterCategory;
+    const q = courseQuery.trim().toLowerCase();
+    const matchQ =
+      !q ||
+      (c.title || '').toLowerCase().includes(q) ||
+      (c.category || '').toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
+  const handleUploadComboThumb = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingThumb(true);
+    try {
+      const form = new FormData();
+      form.append('image', file);
+      const res = await fetch('/api/admin/upload-image', { method: 'POST', body: form });
+      const data = await res.json();
+      if (res.ok && data.url) {
+        setThumbnail(data.url);
+      } else {
+        await showAlert({
+          title: 'Upload ảnh thất bại',
+          message: data?.error || 'Không thể tải ảnh combo lên.',
+          variant: 'danger',
+        });
+      }
+    } catch {
+      await showAlert({
+        title: 'Upload ảnh thất bại',
+        message: 'Không thể kết nối máy chủ để tải ảnh.',
+        variant: 'danger',
+      });
+    } finally {
+      setUploadingThumb(false);
+    }
+  };
 
   const loadCombos = async () => {
     const res = await fetch('/api/combos');
@@ -61,6 +109,7 @@ export function AdminCombosTab({ courses }: { courses: any[] }) {
         body: JSON.stringify({
           title,
           description,
+          thumbnail: thumbnail.trim() || undefined,
           price: Number(price) || 0,
           originalPrice: originalPrice ? Number(originalPrice) : null,
           courseIds: selectedIds,
@@ -69,6 +118,7 @@ export function AdminCombosTab({ courses }: { courses: any[] }) {
       if (res.ok) {
         setTitle('');
         setDescription('');
+        setThumbnail('');
         setSelectedIds([]);
         loadCombos();
       }
@@ -123,33 +173,92 @@ export function AdminCombosTab({ courses }: { courses: any[] }) {
             className="h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs"
           />
         </div>
-        <input
-          type="text"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="Mô tả ngắn gói combo..."
-          className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs"
-        />
-        <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-slate-700">Chọn các khóa học có phí trong combo:</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-44 overflow-y-auto p-2 border border-slate-200 rounded-lg bg-slate-50">
-            {courses.filter((c) => !c.isFree).length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Mô tả ngắn gói combo..."
+            className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs"
+          />
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={thumbnail}
+              onChange={(e) => setThumbnail(e.target.value)}
+              placeholder="Ảnh đại diện combo 16:9 (Upload hoặc dán link)..."
+              className="flex-1 h-9 bg-slate-50 border border-slate-200 rounded-lg px-3 text-xs"
+            />
+            <label className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0">
+              <Upload className="w-3.5 h-3.5 text-blue-600" />
+              <span>{uploadingThumb ? 'Đang nén...' : 'Upload'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploadingThumb}
+                onChange={(e) => {
+                  handleUploadComboThumb(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-700">
+              Chọn các khóa học có phí trong combo ({selectedIds.length} đã chọn):
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value)}
+                className="h-8 bg-slate-50 border border-slate-200 rounded-lg px-2.5 text-xs"
+              >
+                <option value="Tất cả">Tất cả danh mục ({paidCourses.length})</option>
+                {comboCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                <input
+                  type="text"
+                  value={courseQuery}
+                  onChange={(e) => setCourseQuery(e.target.value)}
+                  placeholder="Tìm khóa học..."
+                  className="h-8 bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-2.5 text-xs w-44"
+                />
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-52 overflow-y-auto p-2.5 border border-slate-200 rounded-lg bg-slate-50">
+            {filteredPaidCourses.length === 0 ? (
               <p className="text-xs text-slate-400 col-span-full py-2 text-center">
-                Chưa có khóa học có phí nào để ghép Combo.
+                Không có khóa học nào phù hợp bộ lọc.
               </p>
             ) : (
-              courses
-                .filter((c) => !c.isFree)
-                .map((c) => (
-                  <label key={c.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(c.id)}
-                      onChange={() => toggleCourse(c.id)}
-                    />
-                    <span className="truncate">{c.title}</span>
-                  </label>
-                ))
+              filteredPaidCourses.map((c) => (
+                <label
+                  key={c.id}
+                  className={`flex items-center gap-2 text-xs p-1.5 rounded-md cursor-pointer transition-colors ${
+                    selectedIds.includes(c.id)
+                      ? 'bg-blue-50 text-blue-800 font-medium'
+                      : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(c.id)}
+                    onChange={() => toggleCourse(c.id)}
+                  />
+                  <span className="truncate flex-1">{c.title}</span>
+                  <span className="text-[10px] text-slate-400 shrink-0">{c.category}</span>
+                </label>
+              ))
             )}
           </div>
         </div>
@@ -178,7 +287,28 @@ export function AdminCombosTab({ courses }: { courses: any[] }) {
             ) : (
               combos.map((cb) => (
                 <tr key={cb.id}>
-                  <td className="py-3 px-4 font-semibold text-slate-900">{cb.title}</td>
+                  <td className="py-3 px-4">
+                    <div className="flex items-center gap-3">
+                      {cb.thumbnail && (
+                        <img
+                          src={cb.thumbnail}
+                          alt={cb.title}
+                          className="w-12 h-7 object-cover rounded border border-slate-200 shrink-0"
+                        />
+                      )}
+                      <div>
+                        <p className="font-semibold text-slate-900">{cb.title}</p>
+                        <a
+                          href={`/combos/${cb.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline"
+                        >
+                          Xem trang Combo <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  </td>
                   <td className="py-3 px-4 font-mono">{cb.courses?.length || 0} khóa</td>
                   <td className="py-3 px-4 font-semibold text-blue-600">{formatVnd(cb.price)}</td>
                   <td className="py-3 px-4 text-right">

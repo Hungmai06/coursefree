@@ -190,51 +190,73 @@ export default function DashboardPage() {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {combos.map((combo) => {
               const discount = calcDiscountPercent(combo.price, combo.originalPrice);
               return (
                 <div
                   key={combo.id}
-                  className="bg-white border border-blue-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between gap-4 hover:shadow-md transition-all"
+                  className="bg-white border border-blue-200 hover:border-blue-400 hover:shadow-md rounded-2xl overflow-hidden shadow-xs flex flex-col justify-between transition-all group"
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                          COMBO {combo.courses.length} KHÓA HỌC
-                        </span>
-                        <h3 className="text-base font-bold text-slate-900 mt-1.5">{combo.title}</h3>
-                      </div>
+                  <div>
+                    <Link
+                      href={`/combos/${combo.id}`}
+                      className="relative block aspect-video bg-slate-100 overflow-hidden"
+                    >
+                      <img
+                        src={
+                          combo.thumbnail ||
+                          'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80'
+                        }
+                        alt={combo.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold bg-blue-600 text-white shadow-xs">
+                        COMBO {combo.courses.length} KHÓA
+                      </span>
                       {discount > 0 && (
-                        <span className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold shrink-0">
+                        <span className="absolute top-3 right-3 px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold shadow-xs">
                           -{discount}%
                         </span>
                       )}
-                    </div>
+                    </Link>
 
-                    {combo.description && (
-                      <p className="text-xs text-slate-600 line-clamp-2">{combo.description}</p>
-                    )}
+                    <div className="p-4 space-y-2.5">
+                      <Link href={`/combos/${combo.id}`}>
+                        <h3 className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-2">
+                          {combo.title}
+                        </h3>
+                      </Link>
 
-                    <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1.5">
-                      <p className="text-[11px] font-semibold text-slate-700">Bao gồm các khóa học:</p>
-                      <ul className="space-y-1">
-                        {combo.courses.map((c) => (
-                          <li key={c.id} className="text-xs text-slate-600 flex items-center gap-2">
-                            <BookOpen className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                            <Link href={`/courses/${c.id}`} className="hover:text-blue-600 truncate">
-                              {c.title}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
+                      {combo.description && (
+                        <p className="text-xs text-slate-500 line-clamp-2">{combo.description}</p>
+                      )}
+
+                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 space-y-1">
+                        <p className="text-[11px] font-semibold text-slate-700">
+                          Nội dung gồm ({combo.courses.length} khóa):
+                        </p>
+                        <ul className="space-y-1 max-h-24 overflow-y-auto">
+                          {combo.courses.map((c) => (
+                            <li key={c.id} className="text-[11px] text-slate-600 flex items-center gap-1.5">
+                              <BookOpen className="w-3 h-3 text-blue-600 shrink-0" />
+                              <Link
+                                href={`/courses/${c.id}`}
+                                className="hover:text-blue-600 hover:underline truncate"
+                              >
+                                {c.title}
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+                  <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between gap-2">
                     <div className="flex items-baseline gap-2">
-                      <span className="text-lg font-bold text-blue-600">
+                      <span className="text-base font-bold text-blue-600">
                         {formatVnd(combo.price)}
                       </span>
                       {combo.originalPrice && combo.originalPrice > combo.price && (
@@ -248,7 +270,7 @@ export default function DashboardPage() {
                       <Link href="/my-courses">
                         <Button variant="secondary" size="sm" className="gap-1.5 text-xs font-semibold text-emerald-700">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          Đã sở hữu • Vào học
+                          Vào học
                         </Button>
                       </Link>
                     ) : (
@@ -259,7 +281,7 @@ export default function DashboardPage() {
                         className="gap-1.5 text-xs font-semibold"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
-                        Liên hệ mở khóa Combo
+                        Mở khóa Combo
                       </Button>
                     )}
                   </div>

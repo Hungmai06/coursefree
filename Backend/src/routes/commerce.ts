@@ -212,6 +212,75 @@ router.get('/combos', async (req: AuthedRequest, res: Response) => {
   }
 });
 
+router.get('/combos/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const comboId = String(req.params.id);
+    const userId = req.authUser?.id;
+
+    const combo = await prisma.combo.findUnique({
+      where: { id: comboId },
+      include: {
+        items: {
+          include: {
+            course: {
+              include: {
+                _count: { select: { nodes: { where: { type: 'lesson' } } } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!combo) {
+      return res.status(404).json({ error: 'Không tìm thấy gói combo' });
+    }
+
+    let ownedCourseIds = new Set<string>();
+    if (userId) {
+      const enrollments = await prisma.enrollment.findMany({
+        where: { userId },
+        select: { courseId: true },
+      });
+      ownedCourseIds = new Set(enrollments.map((e) => e.courseId));
+    }
+
+    const courses = combo.items.map((i) => ({
+      id: i.course.id,
+      title: i.course.title,
+      description: i.course.description,
+      thumbnail: i.course.thumbnail,
+      category: i.course.category,
+      price: i.course.price,
+      originalPrice: i.course.originalPrice,
+      duration: i.course.duration,
+      level: i.course.level,
+      isFree: i.course.isFree,
+      lessonsCount: i.course._count.nodes,
+      isOwned: i.course.isFree || ownedCourseIds.has(i.course.id),
+    }));
+
+    const isOwned = courses.length > 0 && courses.every((c) => ownedCourseIds.has(c.id));
+
+    return res.json({
+      id: combo.id,
+      title: combo.title,
+      description: combo.description,
+      thumbnail: combo.thumbnail,
+      price: combo.price,
+      originalPrice: combo.originalPrice,
+      isActive: combo.isActive,
+      courses,
+      isOwned,
+      createdAt: combo.createdAt,
+      updatedAt: combo.updatedAt,
+    });
+  } catch (err) {
+    console.error('Fetch combo detail error:', err);
+    return res.status(500).json({ error: 'Không thể tải chi tiết combo' });
+  }
+});
+
 router.post('/combos', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { title, description, thumbnail, price, originalPrice, courseIds, isActive } = req.body;
