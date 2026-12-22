@@ -13,6 +13,8 @@ import {
   Settings,
   ExternalLink,
   Check,
+  GripVertical,
+  Star,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/lib/auth';
@@ -23,13 +25,19 @@ interface LessonItem {
   title: string;
   url: string;
   duration: string;
+  isFreePreview?: boolean;
+  fileType?: string | null;
 }
 
 interface ChapterItem {
   id: string;
-  type: 'chapter';
+  type: 'chapter' | 'folder' | 'lesson';
   title: string;
-  children: LessonItem[];
+  url?: string;
+  duration?: string;
+  isFreePreview?: boolean;
+  fileType?: string | null;
+  children?: any[];
 }
 
 export default function EditCourseCurriculumPage() {
@@ -46,6 +54,13 @@ export default function EditCourseCurriculumPage() {
   const [showMetaEdit, setShowMetaEdit] = useState(false);
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [categoriesList, setCategoriesList] = useState<string[]>(['Lập trình', 'Ngoại ngữ', 'Thiết kế']);
+  const [dragState, setDragState] = useState<{
+    kind: 'root' | 'lesson';
+    rootId?: string;
+    lessonId?: string;
+    fromChapId?: string;
+  } | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -105,34 +120,41 @@ export default function EditCourseCurriculumPage() {
     setChapters(
       chapters.map((c) => {
         if (c.id !== chapId) return c;
+        const list = c.children || [];
         const newLesson: LessonItem = {
           id: `les_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
           type: 'lesson',
-          title: `Bài ${c.children.length + 1}: Tên bài học mới`,
+          title: `Bài ${list.length + 1}: Tên bài học mới`,
           url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
           duration: '10:00',
         };
         return {
           ...c,
-          children: [...c.children, newLesson],
+          children: [...list, newLesson],
         };
       })
     );
   };
 
-  // Sửa bài học
+  // Sửa bài học (hỗ trợ cả bài ở cấp gốc và bài trong chương)
   const updateLesson = (
-    chapId: string,
+    chapId: string | null,
     lessonId: string,
     field: 'title' | 'url' | 'duration',
     val: string
   ) => {
+    if (chapId === null) {
+      setChapters(
+        chapters.map((c) => (c.id === lessonId ? { ...c, [field]: val } : c))
+      );
+      return;
+    }
     setChapters(
       chapters.map((c) => {
         if (c.id !== chapId) return c;
         return {
           ...c,
-          children: c.children.map((l) =>
+          children: (c.children || []).map((l) =>
             l.id === lessonId ? { ...l, [field]: val } : l
           ),
         };
@@ -141,16 +163,129 @@ export default function EditCourseCurriculumPage() {
   };
 
   // Xóa bài học
-  const removeLesson = (chapId: string, lessonId: string) => {
+  const removeLesson = (chapId: string | null, lessonId: string) => {
+    if (chapId === null) {
+      setChapters(chapters.filter((c) => c.id !== lessonId));
+      return;
+    }
     setChapters(
       chapters.map((c) => {
         if (c.id !== chapId) return c;
         return {
           ...c,
-          children: c.children.filter((l) => l.id !== lessonId),
+          children: (c.children || []).filter((l) => l.id !== lessonId),
         };
       })
     );
+  };
+
+  // Chỉ định 1 video làm Học thử và đưa lên đầu danh sách (trước Chương 1)
+  const setLessonAsTopPreview = (fromChapId: string | null, lessonId: string) => {
+    let targetLesson: any = null;
+    const clearAndExtract = (items: any[]): any[] => {
+      const out: any[] = [];
+      for (const it of items) {
+        if (it.id === lessonId && it.type === 'lesson') {
+          targetLesson = { ...it, isFreePreview: true };
+          continue;
+        }
+        out.push({
+          ...it,
+          isFreePreview: false,
+          ...(Array.isArray(it.children) ? { children: clearAndExtract(it.children) } : {}),
+        });
+      }
+      return out;
+    };
+
+    const cleaned = clearAndExtract(chapters);
+    if (!targetLesson) return;
+    setChapters([targetLesson, ...cleaned]);
+  };
+
+  // Kéo thả sắp xếp lại Chương/mục gốc hoặc Bài học (cùng chương hoặc khác chương)
+  const handleDropOnRoot = (targetRootId: string) => {
+    if (!dragState) return;
+    if (dragState.kind === 'root' && dragState.rootId && dragState.rootId !== targetRootId) {
+      const copy = [...chapters];
+      const fromIdx = copy.findIndex((c) => c.id === dragState.rootId);
+      const toIdx = copy.findIndex((c) => c.id === targetRootId);
+      if (fromIdx !== -1 && toIdx !== -1) {
+        const [moved] = copy.splice(fromIdx, 1);
+        copy.splice(toIdx, 0, moved);
+        setChapters(copy);
+      }
+    } else if (dragState.kind === 'lesson' && dragState.lessonId) {
+      // Kéo bài học thả vào header của một chương -> chuyển bài học vào chương đó
+      const targetChap = chapters.find((c) => c.id === targetRootId);
+      if (targetChap && targetChap.type !== 'lesson') {
+        let movedLesson: any = null;
+        const removed = chapters.map((c) => {
+          if (c.id === dragState.lessonId && c.type === 'lesson') {
+            movedLesson = c;
+            return null;
+          }
+          if (Array.isArray(c.children)) {
+            const found = c.children.find((l) => l.id === dragState.lessonId);
+            if (found) movedLesson = found;
+            return { ...c, children: c.children.filter((l) => l.id !== dragState.lessonId) };
+          }
+          return c;
+        }).filter(Boolean) as ChapterItem[];
+
+        if (movedLesson) {
+          setChapters(
+            removed.map((c) =>
+              c.id === targetRootId
+                ? { ...c, children: [...(c.children || []), movedLesson] }
+                : c
+            )
+          );
+        }
+      }
+    }
+    setDragState(null);
+    setDragOverId(null);
+  };
+
+  const handleDropOnLesson = (targetChapId: string, targetLessonId: string) => {
+    if (!dragState || dragState.kind !== 'lesson' || !dragState.lessonId) return;
+    if (dragState.lessonId === targetLessonId) {
+      setDragState(null);
+      setDragOverId(null);
+      return;
+    }
+
+    let movedLesson: any = null;
+    const withoutSource = chapters
+      .map((c) => {
+        if (c.id === dragState.lessonId && c.type === 'lesson') {
+          movedLesson = c;
+          return null;
+        }
+        if (Array.isArray(c.children)) {
+          const found = c.children.find((l) => l.id === dragState.lessonId);
+          if (found) movedLesson = found;
+          return { ...c, children: c.children.filter((l) => l.id !== dragState.lessonId) };
+        }
+        return c;
+      })
+      .filter(Boolean) as ChapterItem[];
+
+    if (!movedLesson) return;
+
+    setChapters(
+      withoutSource.map((c) => {
+        if (c.id !== targetChapId) return c;
+        const list = [...(c.children || [])];
+        const insertIdx = list.findIndex((l) => l.id === targetLessonId);
+        if (insertIdx === -1) list.push(movedLesson);
+        else list.splice(insertIdx, 0, movedLesson);
+        return { ...c, children: list };
+      })
+    );
+    setDragState(null);
+    setDragOverId(null);
   };
 
   // Lưu cây bài học và thông tin khóa học vào backend
@@ -326,10 +461,15 @@ export default function EditCourseCurriculumPage() {
 
       {/* Chapters & Lessons Editor */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-mono uppercase text-slate-500 tracking-wider font-semibold">
-            Cấu Trúc Chương & Bài Học Video ({chapters.length} chương)
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-xs font-mono uppercase text-slate-500 tracking-wider font-semibold">
+              Cấu Trúc Chương &amp; Bài Học Video ({chapters.filter((c) => c.type !== 'lesson').length} chương)
+            </span>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Kéo biểu tượng <span className="font-semibold text-slate-600">⋮⋮</span> để di chuyển thứ tự chương hoặc kéo bài học giữa các chương. Bấm <span className="font-semibold text-emerald-600">★</span> để chọn làm Video Học Thử đầu danh sách.
+            </p>
+          </div>
           <Button
             variant="secondary"
             size="sm"
@@ -341,14 +481,100 @@ export default function EditCourseCurriculumPage() {
           </Button>
         </div>
 
-        {chapters.map((chap) => (
+        {chapters.map((chap) => {
+          if (chap.type === 'lesson') {
+            return (
+              <div
+                key={chap.id}
+                draggable
+                onDragStart={() => setDragState({ kind: 'root', rootId: chap.id })}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOverId(chap.id);
+                }}
+                onDragLeave={() => setDragOverId(null)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleDropOnRoot(chap.id);
+                }}
+                onDragEnd={() => {
+                  setDragState(null);
+                  setDragOverId(null);
+                }}
+                className={`bg-emerald-50/70 border rounded-xl p-3 flex flex-col sm:flex-row items-start sm:items-center gap-2 text-xs shadow-xs transition-all ${
+                  dragOverId === chap.id ? 'border-blue-500 ring-2 ring-blue-200' : 'border-emerald-200'
+                }`}
+              >
+                <span className="cursor-grab active:cursor-grabbing text-emerald-600/70 hover:text-emerald-700 shrink-0" title="Kéo để di chuyển">
+                  <GripVertical className="w-4 h-4" />
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shrink-0">
+                  Học thử
+                </span>
+                <input
+                  type="text"
+                  value={chap.title}
+                  onChange={(e) => updateLesson(null, chap.id, 'title', e.target.value)}
+                  placeholder="Tên video học thử"
+                  className="bg-white border border-emerald-200 rounded-md px-2 py-1 text-slate-900 flex-1 outline-none focus:border-blue-500 font-semibold"
+                />
+                <input
+                  type="text"
+                  value={chap.url || ''}
+                  onChange={(e) => updateLesson(null, chap.id, 'url', e.target.value)}
+                  placeholder="Link video (MP4 hoặc Drive)"
+                  className="bg-white border border-emerald-200 rounded-md px-2 py-1 text-slate-900 font-mono flex-1 outline-none focus:border-blue-500"
+                />
+                <input
+                  type="text"
+                  value={chap.duration || ''}
+                  onChange={(e) => updateLesson(null, chap.id, 'duration', e.target.value)}
+                  placeholder="Thời lượng"
+                  className="bg-white border border-emerald-200 rounded-md px-2 py-1 text-slate-900 font-mono w-24 outline-none focus:border-blue-500"
+                />
+                <button
+                  onClick={() => removeLesson(null, chap.id)}
+                  className="p-1 text-slate-400 hover:text-rose-600 shrink-0 transition-colors cursor-pointer"
+                  title="Xóa video học thử"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          }
+
+          const chapLessons = chap.children || [];
+          return (
           <div
             key={chap.id}
-            className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-xs"
+            draggable
+            onDragStart={(e) => {
+              e.stopPropagation();
+              setDragState({ kind: 'root', rootId: chap.id });
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOverId(chap.id);
+            }}
+            onDragLeave={() => setDragOverId(null)}
+            onDrop={(e) => {
+              e.preventDefault();
+              handleDropOnRoot(chap.id);
+            }}
+            onDragEnd={() => {
+              setDragState(null);
+              setDragOverId(null);
+            }}
+            className={`bg-white border rounded-xl p-4 space-y-3 shadow-xs transition-all ${
+              dragOverId === chap.id ? 'border-blue-500 ring-2 ring-blue-200' : 'border-slate-200'
+            }`}
           >
             {/* Chapter Header */}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 flex-1">
+                <span className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 shrink-0" title="Kéo để đổi thứ tự chương">
+                  <GripVertical className="w-4 h-4" />
+                </span>
                 <Layers className="w-4 h-4 text-blue-600 shrink-0" />
                 <input
                   type="text"
@@ -370,7 +596,7 @@ export default function EditCourseCurriculumPage() {
                 </Button>
                 <button
                   onClick={() => removeChapter(chap.id)}
-                  className="p-1.5 text-slate-400 hover:text-rose-600 transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
                   title="Xóa chương"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -380,16 +606,45 @@ export default function EditCourseCurriculumPage() {
 
             {/* Lessons List in Chapter */}
             <div className="space-y-2 pt-1 pl-4 border-l border-slate-200">
-              {chap.children.length === 0 ? (
+              {chapLessons.length === 0 ? (
                 <p className="text-[11px] text-slate-400 italic py-1">
-                  Chương này chưa có bài học. Bấm "+ Thêm bài học" ở trên.
+                  Chương này chưa có bài học. Bấm &quot;+ Thêm bài học&quot; hoặc kéo bài học vào đây.
                 </p>
               ) : (
-                chap.children.map((lesson) => (
+                chapLessons.map((lesson: any) => (
                   <div
                     key={lesson.id}
-                    className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex flex-col sm:flex-row items-start sm:items-center gap-2 text-xs"
+                    draggable
+                    onDragStart={(e) => {
+                      e.stopPropagation();
+                      setDragState({ kind: 'lesson', lessonId: lesson.id, fromChapId: chap.id });
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverId(lesson.id);
+                    }}
+                    onDragLeave={(e) => {
+                      e.stopPropagation();
+                      setDragOverId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleDropOnLesson(chap.id, lesson.id);
+                    }}
+                    onDragEnd={() => {
+                      setDragState(null);
+                      setDragOverId(null);
+                    }}
+                    className={`bg-slate-50 border rounded-lg p-2.5 flex flex-col sm:flex-row items-start sm:items-center gap-2 text-xs transition-all ${
+                      dragOverId === lesson.id ? 'border-blue-500 ring-2 ring-blue-200 bg-blue-50/30' : 'border-slate-200'
+                    }`}
                   >
+                    <span className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 shrink-0" title="Kéo để di chuyển bài học">
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+
                     <PlayCircle className="w-4 h-4 text-slate-400 shrink-0 hidden sm:block" />
 
                     <input
@@ -404,7 +659,7 @@ export default function EditCourseCurriculumPage() {
 
                     <input
                       type="text"
-                      value={lesson.url}
+                      value={lesson.url || ''}
                       onChange={(e) =>
                         updateLesson(chap.id, lesson.id, 'url', e.target.value)
                       }
@@ -414,7 +669,7 @@ export default function EditCourseCurriculumPage() {
 
                     <input
                       type="text"
-                      value={lesson.duration}
+                      value={lesson.duration || ''}
                       onChange={(e) =>
                         updateLesson(chap.id, lesson.id, 'duration', e.target.value)
                       }
@@ -423,8 +678,21 @@ export default function EditCourseCurriculumPage() {
                     />
 
                     <button
+                      type="button"
+                      onClick={() => setLessonAsTopPreview(chap.id, lesson.id)}
+                      className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
+                        lesson.isFreePreview
+                          ? 'text-emerald-600 bg-emerald-50'
+                          : 'text-slate-400 hover:text-emerald-600'
+                      }`}
+                      title="Chỉ định làm Video Học Thử & đưa lên đầu trước nội dung gốc"
+                    >
+                      <Star className={`w-3.5 h-3.5 ${lesson.isFreePreview ? 'fill-emerald-600' : ''}`} />
+                    </button>
+
+                    <button
                       onClick={() => removeLesson(chap.id, lesson.id)}
-                      className="p-1 text-slate-400 hover:text-rose-600 shrink-0 self-end sm:self-auto transition-colors"
+                      className="p-1 text-slate-400 hover:text-rose-600 shrink-0 self-end sm:self-auto transition-colors cursor-pointer"
                       title="Xóa bài học"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -434,7 +702,8 @@ export default function EditCourseCurriculumPage() {
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

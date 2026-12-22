@@ -87,6 +87,24 @@ export function detectFileType(
   ) {
     return 'archive';
   }
+  if (link.includes('docs.google.com/document')) {
+    return 'docx';
+  }
+  if (link.includes('docs.google.com/spreadsheets')) {
+    return 'xlsx';
+  }
+  if (link.includes('docs.google.com/presentation')) {
+    return 'pptx';
+  }
+  if (/(^|\s)(tài liệu|tai lieu|giáo trình|giao trinh|ebook|pdf|đề cương|de cuong|tổng hợp kiến thức)(\s|$|:|-)/i.test(name) && !/\.(mp4|webm|mkv|mov)/i.test(name)) {
+    return 'pdf';
+  }
+  if (/(^|\s)(slide|bài giảng slide|powerpoint)(\s|$|:|-)/i.test(name) && !/\.(mp4|webm|mkv|mov)/i.test(name)) {
+    return 'pptx';
+  }
+  if (/(^|\s)(excel|bảng tính|bang tinh)(\s|$|:|-)/i.test(name) && !/\.(mp4|webm|mkv|mov)/i.test(name)) {
+    return 'xlsx';
+  }
   if (link.includes('youtube.com') || link.includes('youtu.be') || link.includes('vimeo.com')) {
     return 'video';
   }

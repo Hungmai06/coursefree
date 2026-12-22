@@ -54,7 +54,8 @@ Hãy chuyển đổi thành JSON theo các quy tắc sau:
 
 1. Cấu trúc mỗi node:
   - type: "chapter", "folder" hoặc "lesson"
-  - title: tên chương/thư mục/bài học (làm sạch tên, giữ số thứ tự bài học rõ ràng, bỏ phần mở rộng file dư thừa như .mp4 nếu là video bài giảng)
+  - title: tên chương/thư mục/bài học (làm sạch tên, giữ số thứ tự bài học rõ ràng; bỏ đuôi .mp4/.webm ở video bài giảng, nhưng GIỮ nguyên đuôi đối với tài liệu như .pdf, .docx, .xlsx, .pptx, .zip nếu cần nhận diện)
+  - fileType (chỉ dùng ở lesson): gán đúng loại nội dung: "video" (cho file .mp4/.webm/video bài giảng), "pdf", "docx", "xlsx", "pptx", "archive" (cho .zip/.rar), "audio", "image" hoặc "link" (nếu là tài liệu chung)
   - url: chỉ có ở lesson (nếu có link; nếu không có link thì bỏ trường url)
   - children: mảng các node con (chỉ dùng cho chapter hoặc folder; tuyệt đối không dùng type "folder" cho file đơn lẻ như .mp4, .pdf, .zip)
 

@@ -13,9 +13,36 @@ import {
   Lock,
   Clock,
   Play,
+  FileText,
+  FileSpreadsheet,
+  Presentation,
+  Archive,
+  Music,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { HierarchyNode } from '@/lib/types';
 import { cn } from '@/lib/utils';
+
+function getLessonIcon(fileType?: string | null) {
+  switch (fileType) {
+    case 'pdf':
+    case 'docx':
+    case 'link':
+      return FileText;
+    case 'xlsx':
+      return FileSpreadsheet;
+    case 'pptx':
+      return Presentation;
+    case 'archive':
+      return Archive;
+    case 'audio':
+      return Music;
+    case 'image':
+      return ImageIcon;
+    default:
+      return PlayCircle;
+  }
+}
 
 interface CurriculumTreeProps {
   nodes: HierarchyNode[];
@@ -156,6 +183,7 @@ export function CurriculumTree({
     }
 
     // Node is a LESSON
+    const LessonIcon = getLessonIcon(node.fileType);
     const lessonContent = (
       <div
         className={cn(
@@ -179,7 +207,7 @@ export function CurriculumTree({
               <Play className="w-2.5 h-2.5 text-accent fill-accent ml-0.5" />
             </div>
           ) : (
-            <PlayCircle className="w-4 h-4 text-foreground-muted group-hover:text-foreground-secondary shrink-0" />
+            <LessonIcon className="w-4 h-4 text-foreground-muted group-hover:text-foreground-secondary shrink-0" />
           )}
 
           <span

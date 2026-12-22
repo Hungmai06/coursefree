@@ -154,15 +154,7 @@ export function TreeEditor({ initialTree, onSave, courseTitle }: TreeEditorProps
     const cleaned = removeAndClear(tree);
     if (!extracted) return;
 
-    if (cleaned.length > 0 && cleaned[0].type !== 'lesson') {
-      cleaned[0] = {
-        ...cleaned[0],
-        children: [extracted, ...(cleaned[0].children || [])],
-      };
-      setTree(cleaned);
-    } else {
-      setTree([extracted, ...cleaned]);
-    }
+    setTree([extracted, ...cleaned]);
 
     setFeedback({
       type: 'success',

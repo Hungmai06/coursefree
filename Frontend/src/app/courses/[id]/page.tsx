@@ -89,17 +89,20 @@ function getFileTypeMeta(fileType?: string | null) {
     case 'audio':
       return { label: 'Audio', Icon: Music };
     case 'pdf':
-      return { label: 'PDF', Icon: FileText };
+      return { label: 'Tài liệu PDF', Icon: FileText };
     case 'docx':
       return { label: 'Tài liệu Word', Icon: FileText };
     case 'xlsx':
-      return { label: 'Bảng tính Excel', Icon: FileSpreadsheet };
+      return { label: 'Tài liệu Excel', Icon: FileSpreadsheet };
     case 'pptx':
-      return { label: 'Slide', Icon: Presentation };
+      return { label: 'Tài liệu Slide', Icon: Presentation };
     case 'image':
       return { label: 'Hình ảnh', Icon: ImageIcon };
     case 'archive':
-      return { label: 'Tệp nén', Icon: Archive };
+      return { label: 'Tệp nén tài liệu', Icon: Archive };
+    case 'link':
+      return { label: 'Tài liệu', Icon: FileText };
+    case 'video':
     default:
       return { label: 'Video bài giảng', Icon: PlayCircle };
   }

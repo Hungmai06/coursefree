@@ -694,15 +694,9 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
         type: 'lesson',
         title: String(preview.title || 'Video Học Thử').trim(),
         url: String(preview.url).trim(),
+        fileType: 'video',
         isFreePreview: true,
       };
-      if (cleaned.length > 0 && cleaned[0].type !== 'lesson') {
-        cleaned[0] = {
-          ...cleaned[0],
-          children: [previewNode, ...(cleaned[0].children || [])],
-        };
-        return cleaned;
-      }
       return [previewNode, ...cleaned];
     };
 
@@ -828,20 +822,15 @@ app.put('/api/courses/:id', requireAdmin, async (req: Request, res: Response) =>
         where: { courseId, type: 'lesson' },
         data: { isFreePreview: false },
       });
-      const firstChapter = await prisma.courseNode.findFirst({
-        where: { courseId, parentId: null, type: { not: 'lesson' } },
-        orderBy: { position: 'asc' },
-      });
-      const targetParentId = firstChapter ? firstChapter.id : null;
       await prisma.courseNode.updateMany({
-        where: { courseId, parentId: targetParentId },
+        where: { courseId, parentId: null },
         data: { position: { increment: 1 } },
       });
       const previewUrl = String(b.previewLesson.url).trim();
       await prisma.courseNode.create({
         data: {
           courseId,
-          parentId: targetParentId,
+          parentId: null,
           type: 'lesson',
           title: String(b.previewLesson.title || 'Video Học Thử').trim(),
           url: previewUrl,
