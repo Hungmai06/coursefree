@@ -627,6 +627,7 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
       driveFolderId,
       structureJson,
       tree,
+      previewLesson,
     } = req.body;
 
     if (!title || !category) {
@@ -678,6 +679,35 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
         console.warn('Lỗi parse JSON cấu trúc khóa học:', e);
         return res.status(400).json({ error: 'Cấu trúc JSON khóa học không hợp lệ, vui lòng kiểm tra lại.' });
       }
+    }
+
+    const prependPreviewToTree = (nodes: any[], preview: { title?: string; url?: string }) => {
+      if (!preview?.url || !String(preview.url).trim()) return nodes;
+      const clearPreview = (items: any[]): any[] =>
+        items.map((it) => ({
+          ...it,
+          isFreePreview: false,
+          ...(Array.isArray(it.children) ? { children: clearPreview(it.children) } : {}),
+        }));
+      const cleaned = clearPreview(nodes);
+      const previewNode = {
+        type: 'lesson',
+        title: String(preview.title || 'Video Học Thử').trim(),
+        url: String(preview.url).trim(),
+        isFreePreview: true,
+      };
+      if (cleaned.length > 0 && cleaned[0].type !== 'lesson') {
+        cleaned[0] = {
+          ...cleaned[0],
+          children: [previewNode, ...(cleaned[0].children || [])],
+        };
+        return cleaned;
+      }
+      return [previewNode, ...cleaned];
+    };
+
+    if (previewLesson?.url && String(previewLesson.url).trim()) {
+      parsedTree = prependPreviewToTree(parsedTree, previewLesson);
     }
 
     if (parsedTree.length > 0) {
@@ -758,10 +788,69 @@ app.put('/api/courses/:id', requireAdmin, async (req: Request, res: Response) =>
       select: { thumbnail: true },
     });
 
+    // Nếu có gửi kèm structureJson mới thì kiểm tra hợp lệ trước khi cập nhật
+    let parsedTree: any[] | null = null;
+    if (b.structureJson && (typeof b.structureJson !== 'string' || b.structureJson.trim())) {
+      try {
+        const parsed =
+          typeof b.structureJson === 'string' ? JSON.parse(b.structureJson) : b.structureJson;
+        if (Array.isArray(parsed)) {
+          parsedTree = parsed;
+        } else if (parsed && Array.isArray(parsed.children)) {
+          parsedTree = parsed.children;
+        } else {
+          return res.status(400).json({
+            error: 'Cấu trúc JSON phải là mảng hoặc đối tượng có trường children.',
+          });
+        }
+      } catch {
+        return res.status(400).json({
+          error: 'Cấu trúc JSON khóa học không hợp lệ, vui lòng kiểm tra lại.',
+        });
+      }
+    }
+
     const updated = await prisma.course.update({
       where: { id: courseId },
       data,
     });
+
+    if (parsedTree && parsedTree.length > 0) {
+      await prisma.courseNode.deleteMany({ where: { courseId } });
+      const flatNodes = flattenHierarchy(parsedTree, courseId);
+      for (const node of flatNodes) {
+        await prisma.courseNode.create({ data: node });
+      }
+    }
+
+    if (b.previewLesson?.url && String(b.previewLesson.url).trim()) {
+      await prisma.courseNode.updateMany({
+        where: { courseId, type: 'lesson' },
+        data: { isFreePreview: false },
+      });
+      const firstChapter = await prisma.courseNode.findFirst({
+        where: { courseId, parentId: null, type: { not: 'lesson' } },
+        orderBy: { position: 'asc' },
+      });
+      const targetParentId = firstChapter ? firstChapter.id : null;
+      await prisma.courseNode.updateMany({
+        where: { courseId, parentId: targetParentId },
+        data: { position: { increment: 1 } },
+      });
+      const previewUrl = String(b.previewLesson.url).trim();
+      await prisma.courseNode.create({
+        data: {
+          courseId,
+          parentId: targetParentId,
+          type: 'lesson',
+          title: String(b.previewLesson.title || 'Video Học Thử').trim(),
+          url: previewUrl,
+          fileType: 'video',
+          isFreePreview: true,
+          position: 0,
+        },
+      });
+    }
 
     if (
       existingCourse?.thumbnail &&

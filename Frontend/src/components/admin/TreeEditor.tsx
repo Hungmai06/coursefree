@@ -19,6 +19,7 @@ import {
   Copy,
   Download,
   Upload,
+  Star,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useDialog } from '../ui/DialogProvider';
@@ -29,6 +30,7 @@ export interface EditorNode {
   title: string;
   url?: string;
   duration?: string;
+  isFreePreview?: boolean;
   children?: EditorNode[];
 }
 
@@ -128,6 +130,44 @@ export function TreeEditor({ initialTree, onSave, courseTitle }: TreeEditorProps
       });
     };
     setTree(moveInList(tree));
+  };
+
+  const setAsTopFreePreview = (targetId: string) => {
+    let extracted: EditorNode | null = null;
+    const removeAndClear = (list: EditorNode[]): EditorNode[] => {
+      const result: EditorNode[] = [];
+      for (const item of list) {
+        if (item.id === targetId && item.type === 'lesson') {
+          extracted = { ...item, isFreePreview: true };
+          continue;
+        }
+        const next: EditorNode = {
+          ...item,
+          isFreePreview: false,
+          ...(item.children ? { children: removeAndClear(item.children) } : {}),
+        };
+        result.push(next);
+      }
+      return result;
+    };
+
+    const cleaned = removeAndClear(tree);
+    if (!extracted) return;
+
+    if (cleaned.length > 0 && cleaned[0].type !== 'lesson') {
+      cleaned[0] = {
+        ...cleaned[0],
+        children: [extracted, ...(cleaned[0].children || [])],
+      };
+      setTree(cleaned);
+    } else {
+      setTree([extracted, ...cleaned]);
+    }
+
+    setFeedback({
+      type: 'success',
+      message: `Đã chỉ định "${(extracted as EditorNode).title}" làm Video Học Thử và đưa lên đầu danh sách. Bấm Lưu để áp dụng.`,
+    });
   };
 
   const addNode = (parentId: string | null, type: 'chapter' | 'folder' | 'lesson') => {
@@ -250,6 +290,11 @@ export function TreeEditor({ initialTree, onSave, courseTitle }: TreeEditorProps
                   <span className="text-[10px] uppercase font-mono px-1.5 py-0.2 rounded bg-zinc-800/80 text-foreground-muted border border-border">
                     {node.type}
                   </span>
+                  {node.type === 'lesson' && node.isFreePreview && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                      Học thử
+                    </span>
+                  )}
                 </div>
                 {node.type === 'lesson' && (
                   <div className="flex items-center gap-3 mt-1 text-[11px] text-foreground-muted font-mono truncate">
@@ -274,6 +319,19 @@ export function TreeEditor({ initialTree, onSave, courseTitle }: TreeEditorProps
           {/* Action buttons */}
           {!isEditing && (
             <div className="flex items-center gap-1 shrink-0">
+              {node.type === 'lesson' && (
+                <button
+                  onClick={() => setAsTopFreePreview(node.id)}
+                  title="Chỉ định làm Học thử & đưa lên đầu danh sách"
+                  className={`p-1 rounded transition-colors ${
+                    node.isFreePreview
+                      ? 'text-emerald-400 bg-emerald-500/15'
+                      : 'text-foreground-muted hover:text-emerald-400 hover:bg-zinc-800'
+                  }`}
+                >
+                  <Star className="w-3.5 h-3.5" />
+                </button>
+              )}
               {node.type !== 'lesson' && (
                 <>
                   <button

@@ -151,6 +151,8 @@ export default function AdminPage() {
     isFree: false,
     price: '29000',
     originalPrice: '',
+    previewTitle: 'Video Học Thử',
+    previewUrl: '',
   });
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [customCategoryName, setCustomCategoryName] = useState('');
@@ -280,9 +282,9 @@ export default function AdminPage() {
     );
   }, [courses]);
 
-  // Kiểm tra tính hợp lệ của JSON do AI tạo
-  const jsonAnalysis = useMemo(() => {
-    const raw = structureJson.trim();
+  // Kiểm tra tính hợp lệ của JSON do AI tạo (dùng chung cho Tạo mới & Chỉnh sửa)
+  const analyzeStructureJson = (rawInput: string) => {
+    const raw = rawInput.trim();
     if (!raw) return null;
 
     try {
@@ -317,13 +319,46 @@ export default function AdminPage() {
         lessons,
         totalNodes: chapters + folders + lessons,
       };
-    } catch (err: any) {
+    } catch {
       return {
         valid: false as const,
         error: 'JSON chưa đúng cú pháp. Vui lòng kiểm tra lại.',
       };
     }
-  }, [structureJson]);
+  };
+
+  const jsonAnalysis = useMemo(() => analyzeStructureJson(structureJson), [structureJson]);
+  const editJsonAnalysis = useMemo(
+    () => analyzeStructureJson(editingCourse?.structureJson || ''),
+    [editingCourse?.structureJson]
+  );
+
+  const handleLoadCurrentJson = async () => {
+    if (!editingCourse) return;
+    try {
+      const res = await fetch(`/api/courses/${editingCourse.id}`);
+      const data = await parseApiResponse(res, 'Không thể tải cấu trúc bài học hiện tại');
+      const simplifyTree = (nodes: any[]): any[] =>
+        (nodes || []).map((n) => {
+          const item: any = { type: n.type, title: n.title };
+          if (n.type === 'lesson' && n.url) item.url = n.url;
+          if (n.children && n.children.length > 0) {
+            item.children = simplifyTree(n.children);
+          }
+          return item;
+        });
+      const jsonObj = {
+        title: data.title || editingCourse.title,
+        children: simplifyTree(data.tree || []),
+      };
+      setEditingCourse((prev: any) =>
+        prev ? { ...prev, structureJson: JSON.stringify(jsonObj, null, 2) } : prev
+      );
+      showToast('Đã tải cấu trúc JSON hiện tại của khóa học.', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể tải cấu trúc JSON hiện tại.');
+    }
+  };
 
   // Tự động điền tiêu đề từ JSON nếu tiêu đề đang trống
   const handleJsonChange = (val: string) => {
@@ -424,6 +459,12 @@ export default function AdminPage() {
           duration: driveScanInfo?.totalDuration || undefined,
           tree: driveScanInfo?.tree || undefined,
           structureJson: !driveScanInfo ? structureJson.trim() || undefined : undefined,
+          previewLesson: newCourse.previewUrl.trim()
+            ? {
+                title: newCourse.previewTitle.trim() || 'Video Học Thử',
+                url: newCourse.previewUrl.trim(),
+              }
+            : undefined,
         }),
       });
 
@@ -434,9 +475,11 @@ export default function AdminPage() {
         category: finalCategory,
         description: '',
         thumbnail: '',
-        isFree: true,
+        isFree: false,
         price: '29000',
         originalPrice: '',
+        previewTitle: 'Video Học Thử',
+        previewUrl: '',
       });
       setDriveUrl('');
       setDriveScanInfo(null);
@@ -529,6 +572,13 @@ export default function AdminPage() {
             !editingCourse.isFree && editingCourse.originalPrice
               ? Math.max(0, Number(editingCourse.originalPrice))
               : null,
+          structureJson: editingCourse.structureJson?.trim() || undefined,
+          previewLesson: editingCourse.previewUrl?.trim()
+            ? {
+                title: editingCourse.previewTitle?.trim() || 'Video Học Thử',
+                url: editingCourse.previewUrl.trim(),
+              }
+            : undefined,
         }),
       });
       await parseApiResponse(res, 'Không thể cập nhật thông tin khóa học');
@@ -876,6 +926,9 @@ export default function AdminPage() {
                                       isFree: Boolean(course.isFree),
                                       price: String(course.price ?? 29000),
                                       originalPrice: course.originalPrice ? String(course.originalPrice) : '',
+                                      structureJson: '',
+                                      previewTitle: 'Video Học Thử',
+                                      previewUrl: '',
                                     })
                                   }
                                   className="h-7 text-xs gap-1"
@@ -923,7 +976,7 @@ export default function AdminPage() {
       {/* Modal Sửa Nhanh Thông Tin & Học Phí */}
       {editingCourse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-2xl p-6 relative space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 relative space-y-4">
             <button
               onClick={() => setEditingCourse(null)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer"
@@ -1038,6 +1091,99 @@ export default function AdminPage() {
                   </label>
                 </div>
               </div>
+
+              {/* Sửa cấu trúc JSON khóa học */}
+              <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-slate-800 font-semibold text-xs flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Cập nhật Cấu trúc JSON Khóa Học (tùy chọn)</span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCopyPrompt}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold cursor-pointer"
+                    >
+                      {copiedPrompt ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedPrompt ? 'Đã copy Prompt' : 'Copy Prompt AI'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadCurrentJson}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Tải JSON hiện tại
+                    </button>
+                  </div>
+                </div>
+
+                <textarea
+                  rows={6}
+                  value={editingCourse.structureJson || ''}
+                  onChange={(e) =>
+                    setEditingCourse({ ...editingCourse, structureJson: e.target.value })
+                  }
+                  placeholder="Dán JSON cấu trúc mới vào đây nếu muốn thay thế toàn bộ cây bài học (để trống nếu giữ nguyên)..."
+                  className={`w-full font-mono text-xs p-3 rounded-lg bg-slate-50 border transition-colors outline-none resize-y ${
+                    editJsonAnalysis
+                      ? editJsonAnalysis.valid
+                        ? 'border-emerald-500 bg-emerald-50/30 text-emerald-900 focus:bg-white'
+                        : 'border-amber-500 bg-amber-50/30 text-amber-900 focus:bg-white'
+                      : 'border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-500'
+                  }`}
+                />
+
+                {editJsonAnalysis ? (
+                  editJsonAnalysis.valid ? (
+                    <div className="flex items-center gap-2 text-[11px] text-emerald-700 font-mono font-medium">
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>
+                        JSON hợp lệ: Tự động nhận diện {editJsonAnalysis.chapters} chương,{' '}
+                        {(editJsonAnalysis.folders || 0) > 0 ? `${editJsonAnalysis.folders} thư mục, ` : ''}
+                        {editJsonAnalysis.lessons} bài học (sẽ thay thế cấu trúc cũ khi bấm Lưu)
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-amber-600 font-mono font-medium">
+                      {editJsonAnalysis.error}
+                    </div>
+                  )
+                ) : (
+                  <p className="text-[11px] text-slate-400">
+                    * Để trống nếu chỉ sửa tên, giá, mô tả hoặc ảnh bìa. Bấm &quot;Tải JSON hiện tại&quot; để lấy cấu trúc đang có ra chỉnh sửa.
+                  </p>
+                )}
+              </div>
+
+              {/* Chỉ định 1 video học thử đưa lên đầu danh sách */}
+              <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/80 space-y-2">
+                <p className="text-xs font-semibold text-emerald-900">
+                  Chỉ định 1 Video Học Thử (tự động đưa lên đầu danh sách)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={editingCourse.previewTitle || ''}
+                    onChange={(e) =>
+                      setEditingCourse({ ...editingCourse, previewTitle: e.target.value })
+                    }
+                    placeholder="Tên bài học thử (VD: Video Học Thử)"
+                    className="h-9 bg-white border border-slate-200 rounded-lg px-3 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={editingCourse.previewUrl || ''}
+                    onChange={(e) =>
+                      setEditingCourse({ ...editingCourse, previewUrl: e.target.value })
+                    }
+                    placeholder="Dán link Drive / Video học thử (để trống nếu giữ nguyên)..."
+                    className="h-9 bg-white border border-slate-200 rounded-lg px-3 text-xs"
+                  />
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="ghost" size="sm" onClick={() => setEditingCourse(null)}>
                   Hủy
@@ -1353,6 +1499,29 @@ export default function AdminPage() {
                     * Nếu để trống, hệ thống sẽ tự động tạo 1 chương và 1 bài học mẫu để bạn chỉnh sửa sau.
                   </p>
                 )}
+              </div>
+
+              {/* Chỉ định 1 video học thử đưa lên đầu danh sách */}
+              <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/80 space-y-2">
+                <p className="text-xs font-semibold text-emerald-900">
+                  Chỉ định 1 Video Học Thử (tự động đưa lên đầu danh sách)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={newCourse.previewTitle}
+                    onChange={(e) => setNewCourse({ ...newCourse, previewTitle: e.target.value })}
+                    placeholder="Tên bài học thử (VD: Video Học Thử)"
+                    className="h-9 bg-white border border-slate-200 rounded-lg px-3 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={newCourse.previewUrl}
+                    onChange={(e) => setNewCourse({ ...newCourse, previewUrl: e.target.value })}
+                    placeholder="Dán link Drive / Video học thử (tùy chọn)..."
+                    className="h-9 bg-white border border-slate-200 rounded-lg px-3 text-xs"
+                  />
+                </div>
               </div>
 
               {/* Buttons */}

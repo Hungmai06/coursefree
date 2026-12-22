@@ -168,26 +168,40 @@ export function buildHierarchyTree(rawNodes: any[], hasAccess = true, includeHid
 
   sortRecursive(rootNodes);
 
-  // Khi chưa sở hữu khóa học -> tự động mở bài học đầu tiên làm "Học thử"
+  // Khi chưa sở hữu khóa học -> giữ bài đã chỉ định Học thử (nếu có), nếu chưa có thì tự động mở bài đầu tiên
   if (!hasAccess) {
-    const findFirstLesson = (list: HierarchyNode[]): HierarchyNode | null => {
+    const findFirstPreview = (list: HierarchyNode[]): HierarchyNode | null => {
       for (const item of list) {
+        if (item.type === 'lesson' && item.isFreePreview) return item;
         if (item.children && item.children.length > 0) {
-          const found = findFirstLesson(item.children);
+          const found = findFirstPreview(item.children);
           if (found) return found;
-        } else if (item.type === 'lesson') {
-          return item;
         }
       }
       return null;
     };
-    const first = findFirstLesson(rootNodes);
-    if (first) {
-      const orig = rawById.get(first.id);
-      first.isFreePreview = true;
-      if (orig) {
-        first.url = orig.url;
-        first.driveFileId = orig.driveFileId || extractDriveFileId(orig.url);
+
+    const designatedPreview = findFirstPreview(rootNodes);
+    if (!designatedPreview) {
+      const findFirstLesson = (list: HierarchyNode[]): HierarchyNode | null => {
+        for (const item of list) {
+          if (item.children && item.children.length > 0) {
+            const found = findFirstLesson(item.children);
+            if (found) return found;
+          } else if (item.type === 'lesson') {
+            return item;
+          }
+        }
+        return null;
+      };
+      const first = findFirstLesson(rootNodes);
+      if (first) {
+        const orig = rawById.get(first.id);
+        first.isFreePreview = true;
+        if (orig) {
+          first.url = orig.url;
+          first.driveFileId = orig.driveFileId || extractDriveFileId(orig.url);
+        }
       }
     }
   }
