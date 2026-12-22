@@ -2,8 +2,8 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Cài đặt thư viện hệ thống cần cho sharp & sqlite
-RUN apk add --no-cache openssl libc6-compat
+# Cài đặt thư viện hệ thống cần cho sharp, sqlite và cwebp (fallback cho CPU không hỗ trợ x86-64-v2)
+RUN apk add --no-cache openssl libc6-compat libwebp-tools
 
 COPY package*.json ./
 RUN npm ci --omit=dev && npm install --no-save prisma@5.22.0
