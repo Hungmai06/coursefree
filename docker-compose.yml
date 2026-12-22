@@ -24,6 +24,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+        BACKEND_URL: http://coursefree-backend:5000
     container_name: coursefree_frontend
     restart: unless-stopped
     env_file:
