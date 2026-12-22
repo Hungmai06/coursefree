@@ -22,6 +22,7 @@ import {
   X,
   Upload,
   ExternalLink,
+  Edit,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useDialog } from '../ui/DialogProvider';
@@ -40,6 +41,21 @@ export function AdminCombosTab({ courses }: { courses: any[] }) {
   const [filterCategory, setFilterCategory] = useState('Tất cả');
   const [courseQuery, setCourseQuery] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Edit combo state
+  const [editingCombo, setEditingCombo] = useState<{
+    id: string;
+    title: string;
+    description: string;
+    thumbnail: string;
+    price: string;
+    originalPrice: string;
+    courseIds: string[];
+  } | null>(null);
+  const [editFilterCat, setEditFilterCat] = useState('Tất cả');
+  const [editQuery, setEditQuery] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [uploadingEditThumb, setUploadingEditThumb] = useState(false);
 
   const paidCourses = courses.filter((c) => !c.isFree);
   const comboCategories = Array.from(
@@ -137,6 +153,61 @@ export function AdminCombosTab({ courses }: { courses: any[] }) {
     if (!ok) return;
     const res = await fetch(`/api/combos/${id}`, { method: 'DELETE' });
     if (res.ok) loadCombos();
+  };
+
+  const handleSaveEditCombo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCombo || !editingCombo.title.trim() || editingCombo.courseIds.length === 0) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/combos/${editingCombo.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: editingCombo.title.trim(),
+          description: editingCombo.description,
+          thumbnail: editingCombo.thumbnail.trim() || undefined,
+          price: Number(editingCombo.price) || 0,
+          originalPrice: editingCombo.originalPrice ? Number(editingCombo.originalPrice) : null,
+          courseIds: editingCombo.courseIds,
+        }),
+      });
+      if (res.ok) {
+        setEditingCombo(null);
+        loadCombos();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        await showAlert({
+          title: 'Cập nhật thất bại',
+          message: data?.error || 'Không thể cập nhật combo.',
+          variant: 'danger',
+        });
+      }
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleUploadEditComboThumb = async (file: File | undefined) => {
+    if (!file || !editingCombo) return;
+    setUploadingEditThumb(true);
+    try {
+      const form = new FormData();
+      form.append('image', file);
+      const res = await fetch('/api/admin/upload-image', { method: 'POST', body: form });
+      const data = await res.json();
+      if (res.ok && data.url) {
+        setEditingCombo((prev) => (prev ? { ...prev, thumbnail: data.url } : prev));
+      } else {
+        await showAlert({
+          title: 'Upload ảnh thất bại',
+          message: data?.error || 'Không thể tải ảnh combo lên.',
+          variant: 'danger',
+        });
+      }
+    } finally {
+      setUploadingEditThumb(false);
+    }
   };
 
   return (
@@ -311,7 +382,28 @@ export function AdminCombosTab({ courses }: { courses: any[] }) {
                   </td>
                   <td className="py-3 px-4 font-mono">{cb.courses?.length || 0} khóa</td>
                   <td className="py-3 px-4 font-semibold text-blue-600">{formatVnd(cb.price)}</td>
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setEditFilterCat('Tất cả');
+                        setEditQuery('');
+                        setEditingCombo({
+                          id: cb.id,
+                          title: cb.title || '',
+                          description: cb.description || '',
+                          thumbnail: cb.thumbnail || '',
+                          price: String(cb.price ?? 0),
+                          originalPrice: cb.originalPrice ? String(cb.originalPrice) : '',
+                          courseIds: (cb.courses || []).map((c: any) => c.id),
+                        });
+                      }}
+                      className="h-7 text-xs gap-1"
+                    >
+                      <Edit className="w-3 h-3 text-blue-600" />
+                      Sửa
+                    </Button>
                     <Button variant="ghost" size="sm" onClick={() => handleDelete(cb.id)} className="text-rose-600">
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
@@ -322,6 +414,167 @@ export function AdminCombosTab({ courses }: { courses: any[] }) {
           </tbody>
         </table>
       </div>
+
+      {/* Modal Chỉnh Sửa Combo */}
+      {editingCombo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6 relative space-y-4">
+            <button
+              type="button"
+              onClick={() => setEditingCombo(null)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Package className="w-4 h-4 text-blue-600" /> Chỉnh Sửa Combo Khóa Học
+            </h3>
+            <form onSubmit={handleSaveEditCombo} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  type="text"
+                  required
+                  value={editingCombo.title}
+                  onChange={(e) => setEditingCombo({ ...editingCombo, title: e.target.value })}
+                  placeholder="Tên combo"
+                  className="h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                />
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  value={editingCombo.price}
+                  onChange={(e) => setEditingCombo({ ...editingCombo, price: e.target.value })}
+                  placeholder="Giá bán (VNĐ)"
+                  className="h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={editingCombo.originalPrice}
+                  onChange={(e) =>
+                    setEditingCombo({ ...editingCombo, originalPrice: e.target.value })
+                  }
+                  placeholder="Giá gốc (nếu có)"
+                  className="h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                />
+              </div>
+
+              <input
+                type="text"
+                value={editingCombo.description}
+                onChange={(e) => setEditingCombo({ ...editingCombo, description: e.target.value })}
+                placeholder="Mô tả ngắn gói combo..."
+                className="w-full h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+              />
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={editingCombo.thumbnail}
+                  onChange={(e) => setEditingCombo({ ...editingCombo, thumbnail: e.target.value })}
+                  placeholder="Ảnh đại diện combo 16:9..."
+                  className="flex-1 h-9 bg-slate-50 border border-slate-200 rounded-lg px-3"
+                />
+                <label className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0">
+                  <Upload className="w-3.5 h-3.5 text-blue-600" />
+                  <span>{uploadingEditThumb ? 'Đang nén...' : 'Upload'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingEditThumb}
+                    onChange={(e) => {
+                      handleUploadEditComboThumb(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-slate-700">
+                    Khóa học trong combo ({editingCombo.courseIds.length} đã chọn):
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={editFilterCat}
+                      onChange={(e) => setEditFilterCat(e.target.value)}
+                      className="h-8 bg-slate-50 border border-slate-200 rounded-lg px-2.5 text-xs"
+                    >
+                      <option value="Tất cả">Tất cả danh mục ({paidCourses.length})</option>
+                      {comboCategories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={editQuery}
+                      onChange={(e) => setEditQuery(e.target.value)}
+                      placeholder="Tìm khóa học..."
+                      className="h-8 bg-slate-50 border border-slate-200 rounded-lg px-2.5 text-xs w-40"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto p-2.5 border border-slate-200 rounded-lg bg-slate-50">
+                  {paidCourses
+                    .filter((c) => {
+                      const matchCat = editFilterCat === 'Tất cả' || c.category === editFilterCat;
+                      const q = editQuery.trim().toLowerCase();
+                      const matchQ =
+                        !q ||
+                        (c.title || '').toLowerCase().includes(q) ||
+                        (c.category || '').toLowerCase().includes(q);
+                      return matchCat && matchQ;
+                    })
+                    .map((c) => {
+                      const checked = editingCombo.courseIds.includes(c.id);
+                      return (
+                        <label
+                          key={c.id}
+                          className={`flex items-center gap-2 p-1.5 rounded-md cursor-pointer ${
+                            checked ? 'bg-blue-50 text-blue-800 font-medium' : 'text-slate-700 hover:bg-white'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setEditingCombo((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      courseIds: prev.courseIds.includes(c.id)
+                                        ? prev.courseIds.filter((x) => x !== c.id)
+                                        : [...prev.courseIds, c.id],
+                                    }
+                                  : prev
+                              )
+                            }
+                          />
+                          <span className="truncate flex-1">{c.title}</span>
+                          <span className="text-[10px] text-slate-400 shrink-0">{c.category}</span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setEditingCombo(null)}>
+                  Hủy
+                </Button>
+                <Button type="submit" variant="primary" size="sm" disabled={savingEdit}>
+                  {savingEdit ? 'Đang lưu...' : 'Lưu thay đổi'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

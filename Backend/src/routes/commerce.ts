@@ -310,6 +310,42 @@ router.post('/combos', requireAdmin, async (req: Request, res: Response) => {
   }
 });
 
+router.put('/combos/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const comboId = String(req.params.id);
+    const { title, description, thumbnail, price, originalPrice, courseIds, isActive } = req.body || {};
+
+    if (!title || !Array.isArray(courseIds) || courseIds.length === 0) {
+      return res.status(400).json({ error: 'Tên combo và danh sách khóa học là bắt buộc' });
+    }
+
+    const uniqueCourseIds = Array.from(new Set(courseIds.map(String)));
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.comboItem.deleteMany({ where: { comboId } });
+      return tx.combo.update({
+        where: { id: comboId },
+        data: {
+          title: String(title).trim(),
+          description: String(description || ''),
+          ...(thumbnail ? { thumbnail: String(thumbnail).trim() } : {}),
+          price: Math.max(0, Number(price) || 0),
+          originalPrice: originalPrice ? Math.max(0, Number(originalPrice)) : null,
+          ...(typeof isActive === 'boolean' ? { isActive } : {}),
+          items: {
+            create: uniqueCourseIds.map((cid) => ({ courseId: cid })),
+          },
+        },
+      });
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    console.error('Update combo error:', err);
+    return res.status(500).json({ error: 'Không thể cập nhật combo' });
+  }
+});
+
 router.delete('/combos/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     await prisma.combo.delete({ where: { id: String(req.params.id) } });
