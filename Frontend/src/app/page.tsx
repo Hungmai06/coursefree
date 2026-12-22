@@ -233,23 +233,9 @@ export default function DashboardPage() {
                         <p className="text-xs text-slate-500 line-clamp-2">{combo.description}</p>
                       )}
 
-                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 space-y-1">
-                        <p className="text-[11px] font-semibold text-slate-700">
-                          Nội dung gồm ({combo.courses.length} khóa):
-                        </p>
-                        <ul className="space-y-1 max-h-24 overflow-y-auto">
-                          {combo.courses.map((c) => (
-                            <li key={c.id} className="text-[11px] text-slate-600 flex items-center gap-1.5">
-                              <BookOpen className="w-3 h-3 text-blue-600 shrink-0" />
-                              <Link
-                                href={`/courses/${c.id}`}
-                                className="hover:text-blue-600 hover:underline truncate"
-                              >
-                                {c.title}
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-mono pt-1">
+                        <BookOpen className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{combo.courses.length} khóa học</span>
                       </div>
                     </div>
                   </div>
