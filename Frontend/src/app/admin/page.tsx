@@ -229,7 +229,7 @@ export default function AdminPage() {
 
   const loadCommunityConfig = async () => {
     try {
-      const res = await fetch('/api/config/community');
+      const res = await fetch('/api/config/community', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setZaloUrl(data.zaloUrl || '');
@@ -253,7 +253,12 @@ export default function AdminPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ zaloUrl, telegramUrl, contactPageUrl }),
       });
-      await parseApiResponse(res, 'Không thể lưu cấu hình cộng đồng');
+      const data = await parseApiResponse(res, 'Không thể lưu cấu hình cộng đồng');
+      if (data) {
+        setZaloUrl(data.zaloUrl ?? zaloUrl);
+        setTelegramUrl(data.telegramUrl ?? telegramUrl);
+        setContactPageUrl(data.contactPageUrl ?? contactPageUrl);
+      }
       setCommunitySaved(true);
       showToast('Đã lưu cài đặt link cộng đồng & liên hệ.', 'success');
       setTimeout(() => setCommunitySaved(false), 3000);

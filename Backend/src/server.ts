@@ -127,12 +127,19 @@ app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
 });
 
 // Helper đọc/ghi cấu hình nhóm cộng đồng (lưu vào Backend/community-settings.json)
-const SETTINGS_FILE = path.resolve(__dirname, '../community-settings.json');
+const LEGACY_SETTINGS_FILE = path.resolve(__dirname, '../community-settings.json');
+const SETTINGS_FILE = path.resolve(__dirname, '../prisma/community-settings.json');
 
 function getCommunitySettings() {
   try {
-    if (fs.existsSync(SETTINGS_FILE)) {
-      const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
+    const fileToRead = fs.existsSync(SETTINGS_FILE)
+      ? SETTINGS_FILE
+      : fs.existsSync(LEGACY_SETTINGS_FILE)
+      ? LEGACY_SETTINGS_FILE
+      : null;
+
+    if (fileToRead) {
+      const raw = fs.readFileSync(fileToRead, 'utf-8');
       const parsed = JSON.parse(raw);
       return {
         zaloUrl: typeof parsed.zaloUrl === 'string' ? parsed.zaloUrl : 'https://zalo.me/g/coursefree',
@@ -151,7 +158,8 @@ function getCommunitySettings() {
 }
 
 // GET /api/config/community
-app.get('/api/config/community', (req: Request, res: Response) => {
+app.get('/api/config/community', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   return res.json(getCommunitySettings());
 });
 
