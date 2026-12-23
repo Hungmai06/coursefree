@@ -157,6 +157,10 @@ export default function AdminPage() {
   });
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [customCategoryName, setCustomCategoryName] = useState('');
+  const [managedCategories, setManagedCategories] = useState<{ name: string; count: number }[]>([]);
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [adminCoursePage, setAdminCoursePage] = useState(1);
+  const ADMIN_COURSES_PER_PAGE = 15;
 
   // Drive Scan state
   const [driveUrl, setDriveUrl] = useState('');
@@ -216,14 +220,62 @@ export default function AdminPage() {
   const loadCourses = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/courses');
+      const [res, catRes] = await Promise.all([
+        fetch('/api/courses'),
+        fetch('/api/categories?mode=all', { cache: 'no-store' }),
+      ]);
       const data = await parseApiResponse(res, 'Không thể tải danh sách khóa học');
       setCourses(Array.isArray(data) ? data : []);
+      if (catRes.ok) {
+        const cats = await catRes.json();
+        if (Array.isArray(cats)) {
+          setManagedCategories(cats.filter((c: any) => c.name && c.name !== 'Tất cả'));
+        }
+      }
     } catch (e: any) {
       console.error(e);
       showToast(e?.message || 'Không thể tải danh sách khóa học từ máy chủ.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAddCategoryQuick = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newCategoryInput.trim();
+    if (!name) return;
+    try {
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      await parseApiResponse(res, 'Không thể tạo danh mục');
+      setNewCategoryInput('');
+      showToast(`Đã thêm danh mục "${name}".`, 'success');
+      loadCourses();
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể tạo danh mục.');
+    }
+  };
+
+  const handleDeleteCategory = async (catName: string) => {
+    const ok = await showConfirm({
+      title: 'Xóa danh mục',
+      message: `Bạn có chắc chắn muốn xóa danh mục "${catName}"? Nếu có khóa học thuộc danh mục này, chúng sẽ tự động chuyển về "Khác".`,
+      confirmText: 'Xóa danh mục',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await fetch(`/api/categories/${encodeURIComponent(catName)}`, {
+        method: 'DELETE',
+      });
+      await parseApiResponse(res, 'Không thể xóa danh mục');
+      showToast(`Đã xóa danh mục "${catName}".`, 'success');
+      loadCourses();
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể xóa danh mục.');
     }
   };
 
@@ -272,6 +324,10 @@ export default function AdminPage() {
 
   // Tổng hợp tất cả danh mục chuẩn đa ngành
   const existingCategories = useMemo(() => {
+    const fromApi = managedCategories.map((c) => c.name);
+    if (fromApi.length > 0) {
+      return Array.from(new Set([...fromApi, ...courses.map((c) => c.category).filter(Boolean)]));
+    }
     return Array.from(
       new Set([
         'Kế toán',
@@ -286,7 +342,30 @@ export default function AdminPage() {
         ...courses.map((c) => c.category).filter(Boolean),
       ])
     );
-  }, [courses]);
+  }, [managedCategories, courses]);
+
+  const filteredAdminCourses = useMemo(() => {
+    return courses
+      .filter((c) =>
+        courseTypeFilter === 'all' ? true : courseTypeFilter === 'free' ? c.isFree : !c.isFree
+      )
+      .filter((c) =>
+        !courseSearch.trim()
+          ? true
+          : c.title.toLowerCase().includes(courseSearch.trim().toLowerCase())
+      );
+  }, [courses, courseTypeFilter, courseSearch]);
+
+  const adminTotalPages = Math.max(1, Math.ceil(filteredAdminCourses.length / ADMIN_COURSES_PER_PAGE));
+  const paginatedAdminCourses = useMemo(() => {
+    const safePage = Math.min(adminCoursePage, adminTotalPages);
+    const start = (safePage - 1) * ADMIN_COURSES_PER_PAGE;
+    return filteredAdminCourses.slice(start, start + ADMIN_COURSES_PER_PAGE);
+  }, [filteredAdminCourses, adminCoursePage, adminTotalPages]);
+
+  useEffect(() => {
+    setAdminCoursePage(1);
+  }, [courseSearch, courseTypeFilter]);
 
   // Kiểm tra tính hợp lệ của JSON do AI tạo (dùng chung cho Tạo mới & Chỉnh sửa)
   const analyzeStructureJson = (rawInput: string) => {
@@ -825,6 +904,52 @@ export default function AdminPage() {
 
           {adminTab === 'courses' && (
             <div className="space-y-4">
+              {/* Quản lý danh mục khóa học: Thêm nhanh & Xóa */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800">
+                    Danh Mục Khóa Học ({managedCategories.length || existingCategories.length})
+                  </span>
+                  <form onSubmit={handleAddCategoryQuick} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newCategoryInput}
+                      onChange={(e) => setNewCategoryInput(e.target.value)}
+                      placeholder="Tên danh mục mới..."
+                      className="h-8 bg-slate-50 border border-slate-200 rounded-lg px-2.5 text-xs outline-none focus:bg-white focus:border-blue-500 w-44"
+                    />
+                    <Button type="submit" variant="secondary" size="sm" className="h-8 text-xs gap-1">
+                      <Plus className="w-3.5 h-3.5 text-blue-600" />
+                      Thêm
+                    </Button>
+                  </form>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(managedCategories.length > 0
+                    ? managedCategories
+                    : existingCategories.map((name) => ({ name, count: 0 }))
+                  ).map((cat) => (
+                    <span
+                      key={cat.name}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 font-medium"
+                    >
+                      <span>{cat.name}</span>
+                      <span className="text-[10px] font-mono text-slate-400">({cat.count})</span>
+                      {cat.name !== 'Khác' && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCategory(cat.name)}
+                          title={`Xóa danh mục ${cat.name}`}
+                          className="ml-0.5 text-slate-400 hover:text-rose-600 cursor-pointer transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
               {/* Tìm kiếm khóa học */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <h2 className="text-sm font-bold text-slate-800">
@@ -863,39 +988,14 @@ export default function AdminPage() {
                             Đang tải danh sách...
                           </td>
                         </tr>
-                      ) : courses
-                          .filter((c) =>
-                            courseTypeFilter === 'all'
-                              ? true
-                              : courseTypeFilter === 'free'
-                              ? c.isFree
-                              : !c.isFree
-                          )
-                          .filter((c) =>
-                            !courseSearch.trim()
-                              ? true
-                              : c.title.toLowerCase().includes(courseSearch.trim().toLowerCase())
-                          ).length === 0 ? (
+                      ) : filteredAdminCourses.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="py-12 text-center text-slate-400">
                             Chưa có khóa học nào phù hợp.
                           </td>
                         </tr>
                       ) : (
-                        courses
-                          .filter((c) =>
-                            courseTypeFilter === 'all'
-                              ? true
-                              : courseTypeFilter === 'free'
-                              ? c.isFree
-                              : !c.isFree
-                          )
-                          .filter((c) =>
-                            !courseSearch.trim()
-                              ? true
-                              : c.title.toLowerCase().includes(courseSearch.trim().toLowerCase())
-                          )
-                          .map((course) => (
+                        paginatedAdminCourses.map((course) => (
                             <tr key={course.id} className="hover:bg-slate-50 transition-colors">
                               <td className="py-3 px-4">
                                 <div className="font-semibold text-slate-900 line-clamp-1">
@@ -976,6 +1076,55 @@ export default function AdminPage() {
                     </tbody>
                   </table>
                 </div>
+                {adminTotalPages > 1 && (
+                  <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-500">
+                      Trang <strong className="text-slate-900">{adminCoursePage}</strong> / {adminTotalPages} •{' '}
+                      <strong className="text-slate-900">{filteredAdminCourses.length}</strong> khóa học
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={adminCoursePage <= 1}
+                        onClick={() => setAdminCoursePage((p) => Math.max(1, p - 1))}
+                        className="h-7 px-2.5 text-xs"
+                      >
+                        Trước
+                      </Button>
+                      {Array.from({ length: adminTotalPages }, (_, i) => i + 1)
+                        .filter((p) => p === 1 || p === adminTotalPages || Math.abs(p - adminCoursePage) <= 2)
+                        .map((p, idx, arr) => {
+                          const prev = arr[idx - 1];
+                          return (
+                            <React.Fragment key={p}>
+                              {prev && p - prev > 1 && <span className="px-1 text-slate-400">...</span>}
+                              <button
+                                type="button"
+                                onClick={() => setAdminCoursePage(p)}
+                                className={`h-7 min-w-7 px-2 rounded-md text-xs font-semibold cursor-pointer ${
+                                  p === adminCoursePage
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                                }`}
+                              >
+                                {p}
+                              </button>
+                            </React.Fragment>
+                          );
+                        })}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={adminCoursePage >= adminTotalPages}
+                        onClick={() => setAdminCoursePage((p) => Math.min(adminTotalPages, p + 1))}
+                        className="h-7 px-2.5 text-xs"
+                      >
+                        Sau
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

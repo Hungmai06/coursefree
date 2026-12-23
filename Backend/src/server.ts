@@ -245,9 +245,46 @@ const STANDARD_CATEGORIES = [
   'Khác',
 ];
 
+const CATEGORIES_FILE = path.resolve(__dirname, '../prisma/categories.json');
+
+function getStoredCategories(): string[] {
+  try {
+    if (fs.existsSync(CATEGORIES_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(CATEGORIES_FILE, 'utf-8'));
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const cleaned = Array.from(
+          new Set(parsed.map((x) => String(x || '').trim()).filter((x) => x && x !== 'Tất cả'))
+        );
+        if (!cleaned.includes('Khác')) cleaned.push('Khác');
+        return cleaned;
+      }
+    }
+  } catch {}
+  return [...STANDARD_CATEGORIES];
+}
+
+function saveStoredCategories(list: string[]) {
+  const cleaned = Array.from(
+    new Set(list.map((x) => String(x || '').trim()).filter((x) => x && x !== 'Tất cả'))
+  );
+  if (!cleaned.includes('Khác')) cleaned.push('Khác');
+  fs.writeFileSync(CATEGORIES_FILE, JSON.stringify(cleaned, null, 2), 'utf-8');
+  return cleaned;
+}
+
+function ensureCategoryExists(catName: string) {
+  const trimmed = String(catName || '').trim();
+  if (!trimmed || trimmed === 'Tất cả') return;
+  const current = getStoredCategories();
+  if (!current.includes(trimmed)) {
+    saveStoredCategories([...current, trimmed]);
+  }
+}
+
 // Danh sách danh mục cho toàn bộ khóa học
 app.get('/api/categories', async (req: Request, res: Response) => {
   try {
+    res.setHeader('Cache-Control', 'no-store');
     const mode = typeof req.query.mode === 'string' ? req.query.mode : 'all';
     const isFreeFilter = mode === 'paid' ? false : mode === 'free' ? true : undefined;
 
@@ -256,8 +293,9 @@ app.get('/api/categories', async (req: Request, res: Response) => {
       select: { category: true },
     });
 
+    const stored = getStoredCategories();
     const counts = new Map<string, number>();
-    for (const cat of STANDARD_CATEGORIES) counts.set(cat, 0);
+    for (const cat of stored) counts.set(cat, 0);
     for (const c of courses) {
       counts.set(c.category, (counts.get(c.category) || 0) + 1);
     }
@@ -268,7 +306,52 @@ app.get('/api/categories', async (req: Request, res: Response) => {
     ];
     return res.json(list);
   } catch (error: any) {
-    return res.status(500).json({ error: 'Failed to fetch categories' });
+    return res.status(500).json({ error: 'Không thể tải danh sách danh mục' });
+  }
+});
+
+// POST /api/categories (Admin tạo danh mục mới)
+app.post('/api/categories', requireAdmin, (req: Request, res: Response) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    if (!name || name === 'Tất cả') {
+      return res.status(400).json({ error: 'Tên danh mục không hợp lệ' });
+    }
+    const current = getStoredCategories();
+    if (current.some((c) => c.toLowerCase() === name.toLowerCase())) {
+      return res.status(400).json({ error: 'Danh mục này đã tồn tại' });
+    }
+    const updated = saveStoredCategories([...current, name]);
+    return res.status(201).json({ success: true, categories: updated });
+  } catch {
+    return res.status(500).json({ error: 'Không thể tạo danh mục mới' });
+  }
+});
+
+// DELETE /api/categories/:name (Admin xóa danh mục, chuyển khóa học sang "Khác")
+app.delete('/api/categories/:name', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(String(req.params.name || '')).trim();
+    if (!name || name === 'Tất cả' || name === 'Khác') {
+      return res.status(400).json({ error: 'Không thể xóa danh mục mặc định này' });
+    }
+
+    const current = getStoredCategories();
+    const updated = saveStoredCategories(current.filter((c) => c !== name));
+
+    const moved = await prisma.course.updateMany({
+      where: { category: name },
+      data: { category: 'Khác' },
+    });
+
+    return res.json({
+      success: true,
+      categories: updated,
+      movedCoursesCount: moved.count,
+    });
+  } catch (err) {
+    console.error('Delete category error:', err);
+    return res.status(500).json({ error: 'Không thể xóa danh mục' });
   }
 });
 
@@ -279,7 +362,8 @@ app.get('/api/courses', async (req: AuthedRequest, res: Response) => {
     const category = typeof req.query.category === 'string' ? req.query.category : undefined;
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const paginated = req.query.paginated === '1' || req.query.paginated === 'true';
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || (paginated ? 12 : 200)));
     const userId = req.authUser?.id;
     const isAdmin = req.authUser?.role === 'admin';
 
@@ -298,7 +382,7 @@ app.get('/api/courses', async (req: AuthedRequest, res: Response) => {
       ];
     }
 
-    const [courses, enrollments] = await Promise.all([
+    const [courses, totalCount, enrollments] = await Promise.all([
       prisma.course.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -320,6 +404,7 @@ app.get('/api/courses', async (req: AuthedRequest, res: Response) => {
           },
         },
       }),
+      paginated ? prisma.course.count({ where }) : Promise.resolve(0),
       userId
         ? prisma.enrollment.findMany({
             where: { userId },
@@ -370,6 +455,16 @@ app.get('/api/courses', async (req: AuthedRequest, res: Response) => {
         updatedAt: course.updatedAt,
       };
     });
+
+    if (paginated) {
+      return res.json({
+        items: formatted,
+        total: totalCount,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(totalCount / limit)),
+      });
+    }
 
     return res.json(formatted);
   } catch (error: any) {
@@ -647,6 +742,7 @@ app.post('/api/courses', requireAdmin, async (req: Request, res: Response) => {
 
     const freeFlag = Boolean(isFree);
     const finalPrice = freeFlag ? 0 : clampPrice(price ?? 29000);
+    ensureCategoryExists(String(category).trim());
 
     const course = await prisma.course.create({
       data: {
@@ -816,6 +912,9 @@ app.put('/api/courses/:id', requireAdmin, async (req: Request, res: Response) =>
       where: { id: courseId },
       data,
     });
+    if (typeof data.category === 'string') {
+      ensureCategoryExists(data.category);
+    }
 
     if (parsedTree && parsedTree.length > 0) {
       await prisma.courseNode.deleteMany({ where: { courseId } });

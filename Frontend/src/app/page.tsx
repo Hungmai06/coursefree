@@ -10,6 +10,8 @@ import {
   MessageCircle,
   CheckCircle2,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { CourseCard } from '@/components/course/CourseCard';
 import { CommunityStatsBar } from '@/components/course/CommunityStatsBar';
@@ -27,9 +29,16 @@ export default function DashboardPage() {
   const [categories, setCategories] = useState<{ name: string; count: number }[]>([]);
   const [activeCategory, setActiveCategory] = useState<string>('Tất cả');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCourses, setTotalCourses] = useState(0);
   const [loading, setLoading] = useState(true);
   const [lastLearningItem, setLastLearningItem] = useState<any>(null);
   const [contactPageUrl, setContactPageUrl] = useState('');
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeCategory, search]);
 
   useEffect(() => {
     const timer = setTimeout(async () => {
@@ -39,14 +48,25 @@ export default function DashboardPage() {
           fetch(
             `/api/courses?mode=all&category=${encodeURIComponent(
               activeCategory
-            )}&search=${encodeURIComponent(search)}`
+            )}&search=${encodeURIComponent(search)}&page=${page}&limit=12&paginated=1`
           ),
           fetch('/api/categories?mode=all'),
           fetch('/api/combos'),
           fetch('/api/config/community'),
         ]);
 
-        if (cRes.ok) setCourses(await cRes.json());
+        if (cRes.ok) {
+          const data = await cRes.json();
+          if (Array.isArray(data)) {
+            setCourses(data);
+            setTotalPages(1);
+            setTotalCourses(data.length);
+          } else {
+            setCourses(data.items || []);
+            setTotalPages(data.totalPages || 1);
+            setTotalCourses(data.total || 0);
+          }
+        }
         if (catRes.ok) setCategories(await catRes.json());
         if (comboRes.ok) setCombos(await comboRes.json());
         if (cfgRes.ok) {
@@ -60,7 +80,7 @@ export default function DashboardPage() {
       }
     }, 150);
     return () => clearTimeout(timer);
-  }, [activeCategory, search, user?.id]);
+  }, [activeCategory, search, page, user?.id]);
 
   // Tải nhật ký học tập gần nhất của user đã đăng nhập
   useEffect(() => {
@@ -289,15 +309,80 @@ export default function DashboardPage() {
           <p className="text-xs text-slate-400 mt-1">Vui lòng chọn danh mục khác hoặc tạo khóa học mới từ trang Admin.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {courses.map((course) => (
-            <CourseCard
-              key={course.id}
-              course={course}
-              onBuyClick={(c) => handleContactUnlock(c.title, c.price)}
-            />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {courses.map((course) => (
+              <CourseCard
+                key={course.id}
+                course={course}
+                onBuyClick={(c) => handleContactUnlock(c.title, c.price)}
+              />
+            ))}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200">
+              <span className="text-xs text-slate-500">
+                Trang <strong className="text-slate-900">{page}</strong> / {totalPages} • Tổng{' '}
+                <strong className="text-slate-900">{totalCourses}</strong> khóa học
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => {
+                    setPage((p) => Math.max(1, p - 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="h-8 px-2.5 text-xs gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Trước
+                </Button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1)
+                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 2)
+                  .map((p, idx, arr) => {
+                    const prev = arr[idx - 1];
+                    return (
+                      <React.Fragment key={p}>
+                        {prev && p - prev > 1 && (
+                          <span className="px-1 text-xs text-slate-400">...</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPage(p);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className={`h-8 min-w-8 px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            p === page
+                              ? 'bg-blue-600 text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= totalPages}
+                  onClick={() => {
+                    setPage((p) => Math.min(totalPages, p + 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="h-8 px-2.5 text-xs gap-1"
+                >
+                  Sau
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
