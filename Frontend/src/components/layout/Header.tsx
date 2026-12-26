@@ -13,6 +13,8 @@ import {
   BookOpen,
   Sparkles,
   GraduationCap,
+  Menu,
+  LayoutGrid,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Button } from '../ui/Button';
@@ -23,13 +25,23 @@ export function Header() {
   const { user, logout, isAdmin, isGoogleConfigured } = useAuth();
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   return (
     <>
       <header className="h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-40 px-4 lg:px-8 flex items-center justify-between select-none shadow-xs">
-        {/* Left: Brand Logo & Navigation */}
-        <div className="flex items-center gap-6">
+        {/* Left: Mobile Menu Button + Brand Logo & Navigation */}
+        <div className="flex items-center gap-3 md:gap-6">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label="Mở menu danh mục"
+            className="md:hidden p-2 -ml-1 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+
           <Link href="/" className="flex items-center gap-2.5 shrink-0">
             <img
               src="/logo.png"
@@ -206,6 +218,67 @@ export function Header() {
           )}
         </div>
       </header>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-x-0 top-16 z-40 bg-white border-b border-slate-200 shadow-lg p-4 space-y-2 animate-in fade-in slide-in-from-top-2 duration-150">
+          <Link
+            href="/lay-goc-tieng-anh"
+            onClick={() => setMobileMenuOpen(false)}
+            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+              pathname.startsWith('/lay-goc-tieng-anh')
+                ? 'bg-blue-50 text-blue-700 font-semibold'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <GraduationCap className="w-4 h-4 text-blue-600" />
+            <span>Lấy gốc tiếng Anh</span>
+          </Link>
+
+          <Link
+            href="/"
+            onClick={() => setMobileMenuOpen(false)}
+            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+              pathname === '/' || pathname.startsWith('/courses')
+                ? 'bg-blue-50 text-blue-700 font-semibold'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <LayoutGrid className="w-4 h-4 text-slate-500" />
+            <span>Tất cả khóa học</span>
+          </Link>
+
+          {user && (
+            <Link
+              href="/my-courses"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                pathname.startsWith('/my-courses')
+                  ? 'bg-blue-50 text-blue-700 font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <BookOpen className="w-4 h-4 text-blue-600" />
+              <span>Khóa học của tôi</span>
+            </Link>
+          )}
+
+          {isAdmin && (
+            <Link
+              href="/admin"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                pathname.startsWith('/admin')
+                  ? 'bg-blue-50 text-blue-700 font-semibold border border-blue-200'
+                  : 'text-blue-600 hover:bg-blue-50'
+              }`}
+            >
+              <Sliders className="w-4 h-4" />
+              <span>Quản trị Admin</span>
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* Google Login Modal Chuẩn */}
       {showLoginModal && (
