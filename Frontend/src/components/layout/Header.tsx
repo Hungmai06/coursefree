@@ -12,6 +12,7 @@ import {
   AlertCircle,
   BookOpen,
   Sparkles,
+  GraduationCap,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Button } from '../ui/Button';
@@ -38,6 +39,17 @@ export function Header() {
           </Link>
 
           <nav className="hidden md:flex items-center gap-1 text-xs font-medium">
+            <Link
+              href="/lay-goc-tieng-anh"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${
+                pathname.startsWith('/lay-goc-tieng-anh')
+                  ? 'bg-blue-50 text-blue-700 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
+              Lấy gốc tiếng Anh
+            </Link>
             <Link
               href="/"
               className={`px-3 py-1.5 rounded-lg transition-colors ${

@@ -3,13 +3,14 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutGrid, Sliders, BookOpen } from 'lucide-react';
+import { LayoutGrid, Sliders, BookOpen, GraduationCap } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 
 export function Sidebar() {
   const pathname = usePathname();
   const { user, isAdmin } = useAuth();
   const isCoursesActive = pathname === '/' || pathname.startsWith('/courses') || pathname.startsWith('/paid-courses');
+  const isEnglishActive = pathname.startsWith('/lay-goc-tieng-anh');
   const isMyCoursesActive = pathname.startsWith('/my-courses');
 
   return (
@@ -20,6 +21,18 @@ export function Sidebar() {
             KHÁM PHÁ KHÓA HỌC
           </span>
           <div className="space-y-1">
+            <Link
+              href="/lay-goc-tieng-anh"
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                isEnglishActive
+                  ? 'bg-blue-50 text-blue-700 font-semibold shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <GraduationCap className={`w-4 h-4 ${isEnglishActive ? 'text-blue-600' : 'text-slate-400'}`} />
+              <span>Lấy gốc tiếng Anh</span>
+            </Link>
+
             <Link
               href="/"
               className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
