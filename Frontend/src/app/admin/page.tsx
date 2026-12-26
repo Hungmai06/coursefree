@@ -32,6 +32,7 @@ import {
   Image as ImageIcon,
   CheckCircle2,
   AlertTriangle,
+  GraduationCap,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Button } from '@/components/ui/Button';
@@ -44,6 +45,7 @@ import {
   AdminUsersTab,
 } from '@/components/admin/AdminExtraTabs';
 import { AdminMediaTab } from '@/components/admin/AdminMediaTab';
+import { AdminEnglishTab } from '@/components/admin/AdminEnglishTab';
 import { formatVnd } from '@/lib/utils';
 
 const AI_PROMPT_TEMPLATE = `Bạn là AI chuyên phân tích và sắp xếp cấu trúc khóa học.
@@ -135,7 +137,7 @@ export default function AdminPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [adminTab, setAdminTab] = useState<'overview' | 'courses' | 'combos' | 'orders' | 'users' | 'reports' | 'media' | 'settings'>('courses');
+  const [adminTab, setAdminTab] = useState<'overview' | 'courses' | 'combos' | 'orders' | 'users' | 'reports' | 'media' | 'english' | 'settings'>('courses');
   const [uploadingThumb, setUploadingThumb] = useState(false);
   const [courseTypeFilter, setCourseTypeFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [courseSearch, setCourseSearch] = useState('');
@@ -773,6 +775,7 @@ export default function AdminPage() {
             { id: 'overview', label: 'Tổng quan hệ thống', icon: LayoutDashboard },
             { id: 'courses', label: `Khóa học (${courses.length})`, icon: BookOpen },
             { id: 'combos', label: 'Combo khóa học', icon: Package },
+            { id: 'english', label: 'Lấy gốc tiếng Anh', icon: GraduationCap },
             { id: 'orders', label: 'Đơn hàng & Cấp quyền', icon: KeyRound },
             { id: 'users', label: 'Học viên', icon: Users },
             { id: 'reports', label: 'Báo lỗi & Drive Logs', icon: Flag },
@@ -804,6 +807,7 @@ export default function AdminPage() {
             <AdminOverviewTab courses={courses} onNavigateTab={(tab) => setAdminTab(tab)} />
           )}
           {adminTab === 'combos' && <AdminCombosTab courses={courses} />}
+          {adminTab === 'english' && <AdminEnglishTab />}
           {adminTab === 'orders' && (
             <AdminOrdersTab courses={courses} prefillEmail={prefillGrantEmail} />
           )}

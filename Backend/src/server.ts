@@ -18,6 +18,7 @@ import {
 import commerceRouter from './routes/commerce';
 import driveAndReportsRouter from './routes/driveAndReports';
 import mediaRouter from './routes/media';
+import englishRouter from './routes/english';
 import { UPLOADS_ROOT, safeDeleteLocalImageIfUnused } from './lib/storage';
 
 dotenv.config();
@@ -232,6 +233,7 @@ app.use(
 app.use('/api', commerceRouter);
 app.use('/api', driveAndReportsRouter);
 app.use('/api', mediaRouter);
+app.use('/api', englishRouter);
 
 const STANDARD_CATEGORIES = [
   'Kế toán',

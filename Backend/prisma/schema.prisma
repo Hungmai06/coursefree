@@ -17,8 +17,10 @@ model User {
   updatedAt   DateTime         @updatedAt
   progress    LessonProgress[]
   enrollments Enrollment[]
-  orders      Order[]
-  reports     LessonReport[]
+  orders          Order[]
+  reports         LessonReport[]
+  englishProgress EnglishLessonProgress[]
+  englishAttempts EnglishExamAttempt[]
 }
 
 model Course {
@@ -201,4 +203,171 @@ model DriveSyncLog {
   createdAt    DateTime @default(now())
 
   @@index([courseId])
+}
+
+// ==========================================
+// MODULE LẤY GỐC TIẾNG ANH (8 CHƯƠNG, 48 BÀI)
+// ==========================================
+model EnglishAsset {
+  id                   String   @id
+  mimeType             String
+  sizeBytes            Int
+  sha256               String
+  relativeUrl          String
+  originalFilename     String?
+  origin               String?
+  durationSeconds      Float?
+  voice                String?
+  transcript           String?
+  transcriptVisibility String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model EnglishModule {
+  id      String          @id
+  title   String
+  order   Int
+  lessons EnglishLesson[]
+
+  @@index([order])
+}
+
+model EnglishLesson {
+  id               String                  @id
+  moduleId         String
+  module           EnglishModule           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  order            Int
+  title            String
+  objective        String?
+  estimatedMinutes Int                     @default(15)
+  isPublished      Boolean                 @default(true)
+  theoryJson       String
+  practiceJson     String
+  examTitle        String?
+  durationMinutes  Int                     @default(20)
+  passPercent      Int                     @default(80)
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  tests            EnglishExamTest[]
+  groups           EnglishExamGroup[]
+  questions        EnglishQuestion[]
+  progress         EnglishLessonProgress[]
+  attempts         EnglishExamAttempt[]
+
+  @@index([moduleId, order])
+  @@index([order])
+}
+
+model EnglishExamTest {
+  id              String        @id
+  lessonId        String
+  lesson          EnglishLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  order           Int
+  title           String
+  durationMinutes Int           @default(10)
+  passPercent     Int           @default(80)
+  sectionsJson    String?
+  questionIdsJson String?
+
+  @@index([lessonId, order])
+}
+
+model EnglishExamGroup {
+  id               String            @id
+  lessonId         String
+  lesson           EnglishLesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  scope            String            @default("exam") // "practice" | "exam"
+  testId           String?
+  order            Int
+  title            String?
+  instruction      String
+  sourceTextLayout String?
+  visualsJson      String?
+  audioAssetId     String?
+  mode             String
+  layoutMode       String            @default("native_question_cards")
+  questions        EnglishQuestion[]
+
+  @@index([lessonId, scope, order])
+}
+
+model EnglishQuestion {
+  id                  String            @id
+  lessonId            String
+  lesson              EnglishLesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  groupId             String?
+  group               EnglishExamGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  scope               String            @default("exam") // "practice" | "exam"
+  testId              String?
+  number              Int
+  numberInGroup       Int               @default(1)
+  prompt              String
+  type                String            // "single_choice" | "fill_blank" | "self_review"
+  points              Int               @default(1)
+  difficulty          String?
+  optionsJson         String?
+  correctOptionId     String?
+  acceptedAnswersJson String?
+  optionFeedbackJson  String?
+  feedbackCorrect     String?
+  feedbackIncorrect   String?
+  modelAnswer         String?
+  rubricJson          String?
+  explanation         String?
+  keyStatus           String?
+  needsReview         Boolean           @default(false)
+  autoGradingEligible Boolean           @default(true)
+
+  @@index([lessonId, scope, number])
+  @@index([groupId, numberInGroup])
+  @@index([testId])
+}
+
+model EnglishAssessment {
+  id              String @id
+  title           String
+  lessonIdsJson   String
+  durationMinutes Int    @default(30)
+  passPercent     Int    @default(80)
+  targetQuestions Int    @default(20)
+}
+
+model EnglishLessonProgress {
+  id              String        @id @default(cuid())
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId        String
+  lesson          EnglishLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  theoryDone      Boolean       @default(false)
+  practiceDone    Boolean       @default(false)
+  examScore       Float?
+  bestExamScore   Float?
+  examMaxScore    Float         @default(100)
+  examPassed      Boolean       @default(false)
+  lastAnswersJson String?
+  lastOpenedAt    DateTime?     @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+}
+
+model EnglishExamAttempt {
+  id           String        @id @default(cuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId     String
+  lesson       EnglishLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  testId       String
+  testTitle    String
+  scorePercent Float
+  earnedPoints Float
+  maxPoints    Float
+  passed       Boolean
+  answersJson  String?
+  createdAt    DateTime      @default(now())
+
+  @@index([userId, lessonId])
+  @@index([lessonId, testId])
 }
