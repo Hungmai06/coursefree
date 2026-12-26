@@ -108,6 +108,43 @@ export function AdminEnglishTab() {
     return data;
   };
 
+  const uploadFileInChunks = async (file: File, mode: 'full' | 'theory') => {
+    const CHUNK_SIZE = 512 * 1024; // 512KB raw -> ~682KB base64 (< 1MB giới hạn mặc định của Nginx)
+    const total = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+    const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const bufferToBase64 = (buf: ArrayBuffer) => {
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      const step = 0x8000;
+      for (let i = 0; i < bytes.length; i += step) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + step));
+      }
+      return btoa(binary);
+    };
+
+    let lastData: any = null;
+    for (let index = 0; index < total; index++) {
+      const start = index * CHUNK_SIZE;
+      const end = Math.min(file.size, start + CHUNK_SIZE);
+      const sliceBuf = await file.slice(start, end).arrayBuffer();
+      const chunk = bufferToBase64(sliceBuf);
+      const pct = Math.round(((index + 1) / total) * 100);
+      setImportProgress(
+        index === total - 1
+          ? `Đã tải lên 100% — Đang giải mã MP3 và lưu vào Database...`
+          : `Đang tải file lên (${index + 1}/${total} • ${pct}%)...`
+      );
+      const res = await fetch('/api/admin/english/import-chunk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uploadId, index, total, chunk, mode }),
+      });
+      lastData = await parseResponseSafe(res, 'Import thất bại');
+    }
+    return lastData;
+  };
+
   const handleImportFile = async (file: File | undefined) => {
     if (!file) return;
     if (!file.name.endsWith('.json')) {
@@ -121,13 +158,9 @@ export function AdminEnglishTab() {
 
     setImporting(true);
     setImportSummary(null);
-    setImportProgress('Đang kiểm tra và tải file JSON lên máy chủ...');
+    setImportProgress('Đang chuẩn bị tải file JSON lên máy chủ...');
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const res = await fetch('/api/admin/english/import', { method: 'POST', body: form });
-      setImportProgress('Đang giải mã MP3 và lưu dữ liệu vào Database...');
-      const data = await parseResponseSafe(res, 'Import thất bại');
+      const data = await uploadFileInChunks(file, 'full');
       setImportSummary(data.summary);
       loadData();
       await showAlert({
@@ -190,19 +223,17 @@ export function AdminEnglishTab() {
     setImportSummary(null);
     setImportProgress('Đang cập nhật phần Lý thuyết V4.1 cho 48 bài học...');
     try {
-      let res: Response;
+      let data: any;
       if (file) {
-        const form = new FormData();
-        form.append('file', file);
-        res = await fetch('/api/admin/english/import-theory', { method: 'POST', body: form });
+        data = await uploadFileInChunks(file, 'theory');
       } else {
-        res = await fetch('/api/admin/english/import-theory', {
+        const res = await fetch('/api/admin/english/import-theory', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ useServerFile: true }),
         });
+        data = await parseResponseSafe(res, 'Cập nhật lý thuyết thất bại');
       }
-      const data = await parseResponseSafe(res, 'Cập nhật lý thuyết thất bại');
       loadData();
       await showAlert({
         title: 'Cập nhật Lý thuyết V4.1 thành công',

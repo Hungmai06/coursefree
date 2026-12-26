@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
 import { AuthedRequest, requireAuth, requireAdmin } from '../lib/authMiddleware';
@@ -96,6 +97,17 @@ router.post('/admin/english/import', requireAdmin, (req: Request, res: Response)
         });
       }
 
+      const summary = await runFullEnglishImport(data);
+      return res.json({ success: true, summary });
+    } catch (e: any) {
+      console.error('Import English JSON error:', e);
+      return res.status(500).json({ error: e?.message || 'Lỗi khi import dữ liệu Lấy gốc tiếng Anh' });
+    }
+  });
+});
+
+// Helper dùng chung cho cả import 1 lần và import theo từng mảnh (chunked)
+async function runFullEnglishImport(data: any) {
       const modulesList: any[] =
         Array.isArray(data.modules) && data.modules.length > 0
           ? data.modules
@@ -441,9 +453,7 @@ router.post('/admin/english/import', requireAdmin, (req: Request, res: Response)
         { timeout: 120000 }
       );
 
-      return res.json({
-        success: true,
-        summary: {
+      return {
           modules: modulesList.length,
           lessonsCreated,
           lessonsUpdated,
@@ -453,13 +463,86 @@ router.post('/admin/english/import', requireAdmin, (req: Request, res: Response)
           audioSaved,
           imageSaved,
           assetsSkipped,
-        },
-      });
-    } catch (e: any) {
-      console.error('Import English JSON error:', e);
-      return res.status(500).json({ error: e?.message || 'Lỗi khi import dữ liệu Lấy gốc tiếng Anh' });
+      };
+}
+
+// ==========================================
+// 1C. ADMIN: CHUNKED UPLOAD (<700KB/request -> vượt mọi giới hạn 413 của Nginx)
+// ==========================================
+router.post('/admin/english/import-chunk', requireAdmin, async (req: Request, res: Response) => {
+  const { uploadId, index, total, chunk, mode = 'full' } = req.body || {};
+  const safeId = String(uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safeId || typeof index !== 'number' || typeof total !== 'number' || typeof chunk !== 'string') {
+    return res.status(400).json({ error: 'Thiếu thông tin mảnh upload' });
+  }
+
+  const tmpPath = path.join(os.tmpdir(), `english-import-${safeId}.json`);
+  try {
+    const buf = Buffer.from(chunk, 'base64');
+    if (index === 0) {
+      fs.writeFileSync(tmpPath, buf);
+    } else {
+      fs.appendFileSync(tmpPath, buf);
     }
-  });
+
+    if (index < total - 1) {
+      return res.json({ success: true, done: false, received: index + 1, total });
+    }
+
+    const rawText = fs.readFileSync(tmpPath, 'utf-8');
+    if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+
+    const data = JSON.parse(rawText);
+    if (!data || !Array.isArray(data.lessons) || data.lessons.length === 0) {
+      return res.status(400).json({ error: 'File JSON không hợp lệ (thiếu danh sách lessons).' });
+    }
+
+    if (mode === 'theory') {
+      const existingLessons = await prisma.englishLesson.findMany({ select: { id: true } });
+      const existingIds = new Set(existingLessons.map((l) => l.id));
+      let updatedCount = 0;
+      let skippedCount = 0;
+      await prisma.$transaction(
+        async (tx) => {
+          for (const lesson of data.lessons) {
+            const lessonId = String(lesson.id || '');
+            if (!lessonId || !existingIds.has(lessonId) || !lesson.theory) {
+              skippedCount++;
+              continue;
+            }
+            await tx.englishLesson.update({
+              where: { id: lessonId },
+              data: {
+                theoryJson: JSON.stringify(lesson.theory),
+                ...(typeof lesson.estimatedMinutes === 'number'
+                  ? { estimatedMinutes: lesson.estimatedMinutes }
+                  : {}),
+                ...(lesson.objective ? { objective: String(lesson.objective) } : {}),
+              },
+            });
+            updatedCount++;
+          }
+        },
+        { timeout: 60000 }
+      );
+      return res.json({
+        success: true,
+        done: true,
+        summary: { updatedLessons: updatedCount, skippedLessons: skippedCount },
+      });
+    }
+
+    const summary = await runFullEnglishImport(data);
+    return res.json({ success: true, done: true, summary });
+  } catch (e: any) {
+    if (fs.existsSync(tmpPath)) {
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {}
+    }
+    console.error('Import chunk error:', e);
+    return res.status(500).json({ error: e?.message || 'Lỗi xử lý file JSON khi import' });
+  }
 });
 
 // ==========================================
