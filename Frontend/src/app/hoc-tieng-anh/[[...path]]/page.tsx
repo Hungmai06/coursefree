@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/lib/auth';
-import { api, root, base, link, panel, Topic, Lesson, SetInfo, done } from '@/lib/grammar';
+import { api, root, base, link, panel, Topic, Lesson, done } from '@/lib/grammar';
 import { Exam, Practice, Review, HistoryList } from './quiz';
 
 function Meter({ total, count }: { total: number; count: number }) {
@@ -138,11 +138,11 @@ function ExamCatalogue({ topic, lesson }: { topic: Topic; lesson?: Lesson }) {
   const exams = topic.sets.filter(s => s.exam && s.scope !== 'course_review' && s.topicId === topic.id &&
     (!lesson || (s.lessonId === lesson.id && s.scope === 'lesson')));
   return (
-    <section id="thi-online" className={panel + ' scroll-mt-24'}>
+    <section className={panel}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold">Thi online · {exams.length} đề</h2>
         {lesson && (
-          <Link href={base + '/' + topic.id + '#thi-online'} className="font-medium text-blue-700 hover:underline">
+          <Link href={base + '/' + topic.id + '/thi-online'} className="font-medium text-blue-700 hover:underline">
             Xem toàn bộ đề thi của chuyên đề này →
           </Link>
         )}
@@ -248,13 +248,20 @@ function LessonView({ topic, lesson, refresh }: { topic: Topic; lesson: Lesson; 
         </section>
       )}
       {tab === 1 && (
-        <Practice
-          key={lesson.id}
-          topics={[topic]}
-          lessonId={lesson.id}
-          sets={sets.filter((s) => !s.exam)}
-          refresh={refresh}
-        />
+        <>
+          <div className="text-right">
+            <Link href={base + '/' + topic.id + '/luyen-tap'} className="font-medium text-blue-700 hover:underline">
+              Luyện tập cả chuyên đề →
+            </Link>
+          </div>
+          <Practice
+            key={lesson.id}
+            topics={[topic]}
+            lessonId={lesson.id}
+            sets={sets.filter((s) => !s.exam)}
+            refresh={refresh}
+          />
+        </>
       )}
       {tab === 2 && <ExamCatalogue topic={topic} lesson={lesson} />}
     </>
@@ -320,19 +327,9 @@ function Topics({ topics }: { topics: Topic[] }) {
   );
 }
 function TopicView({ topic }: { topic: Topic }) {
-  const [practice, showPractice] = useState(false);
-  const sets = topic.sets.filter(s => s.topicId === topic.id && s.scope !== 'course_review');
-  useEffect(() => {
-    if (window.location.hash === '#thi-online') document.getElementById('thi-online')?.scrollIntoView();
-  }, []);
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">{topic.title}</h1>
-        <a href="#thi-online" className="text-blue-700 font-medium hover:underline">
-          Thi online · {sets.filter(s => s.exam).length} đề ↓
-        </a>
-      </div>
+      <h1 className="text-2xl font-bold">{topic.title}</h1>
       <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
         <div className="space-y-3 p-4 sm:px-6">
           <h2 className="font-bold text-base">Danh sách bài học</h2>
@@ -375,17 +372,13 @@ function TopicView({ topic }: { topic: Topic }) {
         </ol>
         {!topic.lessons.length && <p className="p-4 text-slate-500">Chưa có bài học được xuất bản.</p>}
       </section>
-      <Button variant="outline" onClick={() => showPractice(!practice)}>
-        {practice ? 'Đóng luyện tập' : 'Luyện tập cả chuyên đề'}
-      </Button>
-      {practice && <Practice topics={[topic]} sets={sets.filter(s => !s.exam)} />}
-      <ExamCatalogue topic={topic} />
     </>
   );
 }
 export default function English() {
   const { path = [] } = useParams<{ path?: string[] }>();
   const [, section, id] = path;
+  const topicActivity = id === 'thi-online' || id === 'luyen-tap';
   const { user, isAuthLoaded } = useAuth();
   const [data, setData] = useState<{ topics: Topic[]; active: any }>(),
     [error, setError] = useState(''),
@@ -394,7 +387,7 @@ export default function English() {
   useEffect(() => {
     let live = true;
     const scope = section && id && !['thi', 'ket-qua', 'lich-su'].includes(section)
-      ? '?' + new URLSearchParams({ topicId: section, lessonId: id })
+      ? '?' + new URLSearchParams(topicActivity ? { topicId: section } : { topicId: section, lessonId: id })
       : '';
     if (isAuthLoaded)
       api('catalog' + scope)
@@ -405,11 +398,12 @@ export default function English() {
     return () => {
       live = false;
     };
-  }, [user?.id, isAuthLoaded, version, section, id]);
+  }, [user?.id, isAuthLoaded, version, section, id, topicActivity]);
   const topics = data?.topics || [],
     topic = topics.find((t) => t.id === section),
     lesson = topic?.lessons.find((l) => l.id === id);
   const exam = section === 'thi' || section === 'ket-qua';
+  const lessonList = topic && !id;
   return (
     <div
       key={user?.id || 'guest'}
@@ -420,11 +414,11 @@ export default function English() {
           <Link href={root}>Học tiếng Anh</Link> / <Link href={base}>Ngữ pháp</Link>
         </nav>
       )}
-      {!user && isAuthLoaded && (
+      {!lessonList && !user && isAuthLoaded && (
         <p className="text-slate-600">Đăng nhập để lưu tiến độ, ôn tập và thi online.</p>
       )}
       {error && <p role="alert">{error}</p>}
-      {data?.active && !exam && (!topic || topic.sets.some(s => s.id === data.active.setId && s.scope !== 'course_review' && (!lesson || s.lessonId === lesson.id))) && (
+      {data?.active && !exam && !lessonList && (!topic || topic.sets.some(s => s.id === data.active.setId && s.scope !== 'course_review' && (!lesson || s.lessonId === lesson.id))) && (
         <Link className={link} href={base + '/ket-qua/' + data.active.id}>
           Tiếp tục thi · {data.active.title}
         </Link>
@@ -445,6 +439,16 @@ export default function English() {
         user && <HistoryList key={id} setId={id} />
       ) : topic && lesson ? (
         <LessonView key={lesson.id} topic={topic} lesson={lesson} refresh={refresh} />
+      ) : topic && topicActivity ? (
+        <>
+          <Link className="text-blue-700 font-medium" href={base + '/' + topic.id}>
+            ← Danh sách bài học
+          </Link>
+          <h1 className="text-2xl font-bold">{topic.title}</h1>
+          {id === 'thi-online' ? <ExamCatalogue topic={topic} /> : (
+            <Practice key={topic.id} topics={[topic]} sets={topic.sets.filter(s => !s.exam && s.scope !== 'course_review')} refresh={refresh} />
+          )}
+        </>
       ) : topic && !id ? (
         <TopicView key={topic.id} topic={topic} />
       ) : (
