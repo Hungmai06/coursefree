@@ -34,9 +34,9 @@ function Solution({ result: r }: { result: Feedback }) {
     <section aria-label="Kết quả và lời giải" className="overflow-hidden rounded-xl border border-slate-200 text-sm leading-relaxed [overflow-wrap:anywhere]">
       <div className={'flex flex-wrap items-center justify-between gap-2 px-4 py-3 ' + tone}>
         <strong>{pending ? 'Chưa chấm' : r.correct ? 'Chính xác' : 'Chưa đúng'}</strong>
-        {r.source !== 'missing' && (
+        {r.source !== 'missing' && (r.source !== 'ai' || pending) && (
           <span className="text-xs font-medium">
-            {r.source === 'ai' ? (pending ? 'AI đề xuất' : 'Chấm theo khóa AI') : 'Đáp án chính thức'}
+            {r.source === 'ai' ? 'AI đề xuất' : 'Đáp án chính thức'}
           </span>
         )}
       </div>
