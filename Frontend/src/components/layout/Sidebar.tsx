@@ -10,7 +10,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const { user, isAdmin } = useAuth();
   const isCoursesActive = pathname === '/' || pathname.startsWith('/courses') || pathname.startsWith('/paid-courses');
-  const isEnglishActive = pathname.startsWith('/lay-goc-tieng-anh');
+  const isEnglishActive = (pathname.startsWith('/lay-goc-tieng-anh') || pathname.startsWith('/hoc-tieng-anh'));
   const isMyCoursesActive = pathname.startsWith('/my-courses');
 
   return (
@@ -22,7 +22,7 @@ export function Sidebar() {
           </span>
           <div className="space-y-1">
             <Link
-              href="/lay-goc-tieng-anh"
+              href="/hoc-tieng-anh"
               className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                 isEnglishActive
                   ? 'bg-blue-50 text-blue-700 font-semibold shadow-xs'
@@ -30,7 +30,7 @@ export function Sidebar() {
               }`}
             >
               <GraduationCap className={`w-4 h-4 ${isEnglishActive ? 'text-blue-600' : 'text-slate-400'}`} />
-              <span>Lấy gốc tiếng Anh</span>
+              <span>Học tiếng Anh</span>
             </Link>
 
             <Link

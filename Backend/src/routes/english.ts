@@ -1,3 +1,4 @@
+import { examPercent, matchesAnswer } from '../lib/englishGrading';
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import fs from 'fs';
@@ -25,23 +26,6 @@ const uploadJsonMiddleware = multer({
     files: 1,
   },
 });
-
-function normalizeFillBlank(val: string): string {
-  let s = String(val || '')
-    .normalize('NFKC')
-    .trim()
-    .toLowerCase()
-    .replace(/[\u2018\u2019\u02BC]/g, "'")
-    .replace(/\s+/g, ' ')
-    .replace(/[.?!]+$/g, '')
-    .trim();
-
-  // For time H:MM normalize leading 0 in hour (e.g. 07:30 -> 7:30)
-  if (/^0\d:\d{2}$/.test(s)) {
-    s = s.slice(1);
-  }
-  return s;
-}
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -91,14 +75,7 @@ router.post('/admin/english/import', requireAdmin, (req: Request, res: Response)
         return res.status(400).json({ error: 'Vui lòng chọn file JSON để import' });
       }
 
-      if (!data || !Array.isArray(data.lessons) || data.lessons.length === 0) {
-        return res.status(400).json({
-          error: 'File JSON không hợp lệ (thiếu danh sách lessons).',
-        });
-      }
-
-      const summary = await runFullEnglishImport(data);
-      return res.json({ success: true, summary });
+      return await importEnglishPackage(data, 'full', res);
     } catch (e: any) {
       console.error('Import English JSON error:', e);
       return res.status(500).json({ error: e?.message || 'Lỗi khi import dữ liệu Lấy gốc tiếng Anh' });
@@ -106,7 +83,58 @@ router.post('/admin/english/import', requireAdmin, (req: Request, res: Response)
   });
 });
 
-// Helper dùng chung cho cả import 1 lần và import theo từng mảnh (chunked)
+async function importEnglishPackage(data: any, mode: string, res: Response) {
+  if (data?.schemaVersion === 'grammar-import.v1' || data?.course?.id === 'english-grammar-22') {
+    return res.status(400).json({
+      error: 'Đây là tệp ngữ pháp. Hãy chọn 22 chuyên đề ngữ pháp → Nhập và duyệt.',
+    });
+  }
+  if (!Array.isArray(data?.lessons) || !data.lessons.length) {
+    return res.status(400).json({ error: 'File JSON không có danh sách lessons hợp lệ.' });
+  }
+  if (mode === 'full') {
+    const summary = await runFullEnglishImport(data);
+    return res.json({ success: true, done: true, summary });
+  }
+  if (mode !== 'theory') {
+    return res.status(400).json({ error: 'Chế độ nhập không hợp lệ.' });
+  }
+
+  const existing = await prisma.englishLesson.findMany({ select: { id: true } });
+  if (!existing.length) {
+    return res.status(409).json({
+      error: 'Chưa có bài Lấy gốc tiếng Anh. Hãy dùng “Chọn file JSON & Import” để nhập gói đầy đủ trước khi cập nhật riêng lý thuyết.',
+    });
+  }
+
+  const ids = new Set(existing.map((lesson) => lesson.id));
+  const matches = data.lessons.filter((lesson: any) => lesson?.theory && ids.has(String(lesson.id)));
+  if (!matches.length) {
+    return res.status(400).json({ error: 'Không có nội dung lý thuyết nào khớp với mã bài học hiện có.' });
+  }
+
+  await prisma.$transaction(async (tx) => {
+    for (const lesson of matches) {
+      await tx.englishLesson.update({
+        where: { id: String(lesson.id) },
+        data: {
+          theoryJson: JSON.stringify(lesson.theory),
+          ...(typeof lesson.estimatedMinutes === 'number'
+            ? { estimatedMinutes: lesson.estimatedMinutes }
+            : {}),
+          ...(lesson.objective ? { objective: String(lesson.objective) } : {}),
+        },
+      });
+    }
+  }, { timeout: 60000 });
+
+  return res.json({
+    success: true,
+    done: true,
+    summary: { updatedLessons: matches.length, skippedLessons: data.lessons.length - matches.length },
+  });
+}
+
 async function runFullEnglishImport(data: any) {
       const modulesList: any[] =
         Array.isArray(data.modules) && data.modules.length > 0
@@ -492,48 +520,7 @@ router.post('/admin/english/import-chunk', requireAdmin, async (req: Request, re
     const rawText = fs.readFileSync(tmpPath, 'utf-8');
     if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
 
-    const data = JSON.parse(rawText);
-    if (!data || !Array.isArray(data.lessons) || data.lessons.length === 0) {
-      return res.status(400).json({ error: 'File JSON không hợp lệ (thiếu danh sách lessons).' });
-    }
-
-    if (mode === 'theory') {
-      const existingLessons = await prisma.englishLesson.findMany({ select: { id: true } });
-      const existingIds = new Set(existingLessons.map((l) => l.id));
-      let updatedCount = 0;
-      let skippedCount = 0;
-      await prisma.$transaction(
-        async (tx) => {
-          for (const lesson of data.lessons) {
-            const lessonId = String(lesson.id || '');
-            if (!lessonId || !existingIds.has(lessonId) || !lesson.theory) {
-              skippedCount++;
-              continue;
-            }
-            await tx.englishLesson.update({
-              where: { id: lessonId },
-              data: {
-                theoryJson: JSON.stringify(lesson.theory),
-                ...(typeof lesson.estimatedMinutes === 'number'
-                  ? { estimatedMinutes: lesson.estimatedMinutes }
-                  : {}),
-                ...(lesson.objective ? { objective: String(lesson.objective) } : {}),
-              },
-            });
-            updatedCount++;
-          }
-        },
-        { timeout: 60000 }
-      );
-      return res.json({
-        success: true,
-        done: true,
-        summary: { updatedLessons: updatedCount, skippedLessons: skippedCount },
-      });
-    }
-
-    const summary = await runFullEnglishImport(data);
-    return res.json({ success: true, done: true, summary });
+    return await importEnglishPackage(JSON.parse(rawText), mode, res);
   } catch (e: any) {
     if (fs.existsSync(tmpPath)) {
       try {
@@ -577,47 +564,7 @@ router.post('/admin/english/import-theory', requireAdmin, (req: Request, res: Re
         return res.status(400).json({ error: 'Vui lòng chọn file JSON V4.1 để cập nhật lý thuyết' });
       }
 
-      if (!data || !Array.isArray(data.lessons) || data.lessons.length === 0) {
-        return res.status(400).json({ error: 'File JSON không có danh sách lessons hợp lệ.' });
-      }
-
-      const existingLessons = await prisma.englishLesson.findMany({ select: { id: true } });
-      const existingIds = new Set(existingLessons.map((l) => l.id));
-
-      let updatedCount = 0;
-      let skippedCount = 0;
-
-      await prisma.$transaction(
-        async (tx) => {
-          for (const lesson of data.lessons) {
-            const lessonId = String(lesson.id || '');
-            if (!lessonId || !existingIds.has(lessonId) || !lesson.theory) {
-              skippedCount++;
-              continue;
-            }
-            await tx.englishLesson.update({
-              where: { id: lessonId },
-              data: {
-                theoryJson: JSON.stringify(lesson.theory),
-                ...(typeof lesson.estimatedMinutes === 'number'
-                  ? { estimatedMinutes: lesson.estimatedMinutes }
-                  : {}),
-                ...(lesson.objective ? { objective: String(lesson.objective) } : {}),
-              },
-            });
-            updatedCount++;
-          }
-        },
-        { timeout: 60000 }
-      );
-
-      return res.json({
-        success: true,
-        summary: {
-          updatedLessons: updatedCount,
-          skippedLessons: skippedCount,
-        },
-      });
+      return await importEnglishPackage(data, 'theory', res);
     } catch (e: any) {
       console.error('Import English theory V4.1 error:', e);
       return res.status(500).json({ error: e?.message || 'Lỗi khi cập nhật lý thuyết V4.1' });
@@ -942,12 +889,9 @@ router.post('/english/lessons/:id/practice-check', async (req: Request, res: Res
     if (q.type === 'self_review') {
       isCorrect = true;
     } else if (q.type === 'single_choice') {
-      isCorrect = Boolean(q.correctOptionId && userAns.trim() === q.correctOptionId);
+      isCorrect = matchesAnswer(userAns, q.correctOptionId, []);
     } else {
-      const normUser = normalizeFillBlank(userAns);
-      isCorrect = Boolean(
-        normUser && acceptedAnswers.some((acc) => normalizeFillBlank(acc) === normUser)
-      );
+      isCorrect = matchesAnswer(userAns, null, acceptedAnswers);
     }
 
     let transcript: string | null = null;
@@ -1029,12 +973,9 @@ router.post('/english/lessons/:id/submit-exam', async (req: AuthedRequest, res: 
       let isCorrect = false;
 
       if (q.type === 'single_choice') {
-        isCorrect = Boolean(q.correctOptionId && userAns.trim() === q.correctOptionId);
+        isCorrect = matchesAnswer(userAns, q.correctOptionId, []);
       } else {
-        const normUser = normalizeFillBlank(userAns);
-        isCorrect = Boolean(
-          normUser && acceptedAnswers.some((acc) => normalizeFillBlank(acc) === normUser)
-        );
+        isCorrect = matchesAnswer(userAns, null, acceptedAnswers);
       }
 
       if (q.autoGradingEligible !== false) {
@@ -1056,7 +997,7 @@ router.post('/english/lessons/:id/submit-exam', async (req: AuthedRequest, res: 
 
     const passPercent = activeTest?.passPercent || lesson.passPercent || 80;
     const scorePercent =
-      maxPoints > 0 ? Math.round((100 * earnedPoints / maxPoints) * 100) / 100 : 0;
+      examPercent(earnedPoints, maxPoints);
     const passed = scorePercent >= passPercent;
 
     // Lấy transcript cho audio thuộc đề thi vừa nộp

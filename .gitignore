@@ -1,5 +1,8 @@
 # Dependencies
 node_modules/
+.grammar-test/
+Backend/daily-checkins.json
+Backend/prisma/schema.mysql.prisma
 
 # Build output / cache
 .next/
@@ -29,6 +32,11 @@ uploads/
 google-service-account.json
 *.service-account.json
 
+# Local project MySQL (data, logs and credentials)
+/.local-mysql/
+Backend/prisma/schema.mysql-local.prisma
+
 # Backup files
 *.bak
 *.db.bak
+/Backend/prisma/grammar-backups/

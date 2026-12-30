@@ -496,13 +496,13 @@ export function AdminEnglishTab() {
               <FileJson className="w-3.5 h-3.5 text-blue-600" />
               Import file v4-native trên server
             </Button>
-            <label className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold cursor-pointer has-[:disabled]:opacity-50 has-[:disabled]:cursor-not-allowed">
               <Upload className="w-3.5 h-3.5" />
               <span>Chỉ cập nhật Lý thuyết V4.1</span>
               <input
                 type="file"
                 accept=".json,application/json"
-                disabled={importing}
+                disabled={importing || stats?.totalLessons === 0}
                 onChange={(e) => {
                   handleImportTheoryOnly(e.target.files?.[0]);
                   e.target.value = '';
@@ -512,6 +512,13 @@ export function AdminEnglishTab() {
             </label>
           </div>
         </div>
+
+        {stats?.totalLessons === 0 && (
+          <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">
+            Chưa có bài Lấy gốc tiếng Anh. Dùng <strong>Chọn file JSON &amp; Import</strong> để nhập
+            gói đầy đủ gồm bài học, bài tập và đề thi. Chế độ cập nhật lý thuyết chỉ sửa các bài đã có.
+          </p>
+        )}
 
         {importProgress && (
           <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-800 font-medium">

@@ -124,6 +124,7 @@ export default function EnglishRoadmapPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 animate-in fade-in duration-150">
+      <Link className="text-sm font-semibold text-blue-700" href="/hoc-tieng-anh">← Học tiếng Anh</Link>
       {/* Header Banner */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

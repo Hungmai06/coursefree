@@ -21,6 +21,9 @@ model User {
   reports         LessonReport[]
   englishProgress EnglishLessonProgress[]
   englishAttempts EnglishExamAttempt[]
+  grammarProgress GrammarProgress[]
+  grammarReviews GrammarReview[]
+  grammarAttempts GrammarAttempt[]
 }
 
 model Course {
@@ -370,4 +373,151 @@ model EnglishExamAttempt {
 
   @@index([userId, lessonId])
   @@index([lessonId, testId])
+}
+
+// The foundation importer replaces scoped questions. Grammar has shared,
+// versioned keys and cross-lesson exams, so its lifecycle is independent.
+model GrammarTopic {
+  id        String            @id
+  title     String
+  position  Int
+  published Boolean           @default(false)
+  hash      String?
+  lessons   GrammarLesson[]
+  questions GrammarQuestion[]
+  sets      GrammarSet[]
+}
+
+model GrammarLesson {
+  id         String            @id
+  title      String
+  position   Int
+  topicId    String
+  topic      GrammarTopic      @relation(fields: [topicId], references: [id])
+  theoryJson String
+  minutes    Int
+  hash       String?
+  published  Boolean           @default(false)
+  deleted    Boolean           @default(false)
+  questions  GrammarQuestion[]
+  progress   GrammarProgress[]
+  sets       GrammarSet[]
+
+  @@index([topicId, position])
+}
+
+model GrammarSource {
+  id           String @id
+  metadataJson String
+  hash         String
+}
+
+model GrammarRevision {
+  id        String            @id
+  bodyJson  String
+  questions GrammarQuestion[]
+}
+
+model GrammarQuestion {
+  id         String          @id
+  topicId    String
+  topic      GrammarTopic    @relation(fields: [topicId], references: [id])
+  lessonId   String?
+  lesson     GrammarLesson?  @relation(fields: [lessonId], references: [id])
+  revisionId String
+  revision   GrammarRevision @relation(fields: [revisionId], references: [id])
+  source     Boolean
+  ocr        Boolean
+  duplicate  Boolean
+  missing    Boolean
+  approved   Boolean         @default(false)
+  published  Boolean         @default(false)
+  hash       String?
+  items      GrammarItem[]
+  reviews    GrammarReview[]
+
+  @@index([published, topicId])
+  @@index([lessonId])
+  @@index([source, approved])
+}
+
+model GrammarSet {
+  id           String           @id
+  topicId      String
+  topic        GrammarTopic     @relation(fields: [topicId], references: [id])
+  lessonId     String?
+  lesson       GrammarLesson?   @relation(fields: [lessonId], references: [id])
+  title        String
+  exam         Boolean
+  seconds      Int?
+  source       Boolean
+  metadataJson String?
+  hash         String?
+  published    Boolean          @default(false)
+  items        GrammarItem[]
+  attempts     GrammarAttempt[]
+
+  @@index([topicId, exam])
+  @@index([lessonId])
+}
+
+model GrammarItem {
+  setId      String
+  set        GrammarSet      @relation(fields: [setId], references: [id], onDelete: Cascade)
+  questionId String
+  question   GrammarQuestion @relation(fields: [questionId], references: [id])
+  position   Int
+  points     Float
+
+  @@id([setId, questionId])
+  @@index([questionId])
+}
+
+model GrammarProgress {
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId  String
+  lesson    GrammarLesson @relation(fields: [lessonId], references: [id])
+  theory    Boolean       @default(false)
+  practice  Boolean       @default(false)
+  updatedAt DateTime      @updatedAt
+
+  @@id([userId, lessonId])
+}
+
+model GrammarReview {
+  userId     String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionId String
+  question   GrammarQuestion @relation(fields: [questionId], references: [id])
+  attempts   Int             @default(0)
+  wrong      Int             @default(0)
+  starred    Boolean         @default(false)
+  stage      Int             @default(0)
+  due        DateTime?
+  lastAnswer String?
+
+  @@id([userId, questionId])
+  @@index([userId, due])
+  @@index([questionId])
+}
+
+model GrammarAttempt {
+  id          String     @id @default(cuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  setId       String
+  set         GrammarSet @relation(fields: [setId], references: [id])
+  title       String
+  itemsJson   String
+  answersJson String
+  flagsJson   String
+  started     DateTime   @default(now())
+  deadline    DateTime
+  submitted   DateTime?
+  score       Float?
+  activeUser  String?    @unique
+
+  @@index([userId, started])
+  @@index([submitted, deadline])
 }

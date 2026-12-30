@@ -18,6 +18,7 @@ import {
 import commerceRouter from './routes/commerce';
 import driveAndReportsRouter from './routes/driveAndReports';
 import mediaRouter from './routes/media';
+import grammarRouter from './routes/grammar';
 import englishRouter from './routes/english';
 import { UPLOADS_ROOT, safeDeleteLocalImageIfUnused } from './lib/storage';
 
@@ -234,6 +235,7 @@ app.use('/api', commerceRouter);
 app.use('/api', driveAndReportsRouter);
 app.use('/api', mediaRouter);
 app.use('/api', englishRouter);
+app.use('/api/grammar', grammarRouter);
 
 const STANDARD_CATEGORIES = [
   'Kế toán',

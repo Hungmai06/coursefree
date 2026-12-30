@@ -45,6 +45,7 @@ import {
   AdminUsersTab,
 } from '@/components/admin/AdminExtraTabs';
 import { AdminMediaTab } from '@/components/admin/AdminMediaTab';
+import { EnglishModules } from '@/components/admin/GrammarAdmin';
 import { AdminEnglishTab } from '@/components/admin/AdminEnglishTab';
 import { formatVnd } from '@/lib/utils';
 
@@ -775,7 +776,7 @@ export default function AdminPage() {
             { id: 'overview', label: 'Tổng quan hệ thống', icon: LayoutDashboard },
             { id: 'courses', label: `Khóa học (${courses.length})`, icon: BookOpen },
             { id: 'combos', label: 'Combo khóa học', icon: Package },
-            { id: 'english', label: 'Lấy gốc tiếng Anh', icon: GraduationCap },
+            { id: 'english', label: 'Học tiếng Anh', icon: GraduationCap },
             { id: 'orders', label: 'Đơn hàng & Cấp quyền', icon: KeyRound },
             { id: 'users', label: 'Học viên', icon: Users },
             { id: 'reports', label: 'Báo lỗi & Drive Logs', icon: Flag },
@@ -807,7 +808,7 @@ export default function AdminPage() {
             <AdminOverviewTab courses={courses} onNavigateTab={(tab) => setAdminTab(tab)} />
           )}
           {adminTab === 'combos' && <AdminCombosTab courses={courses} />}
-          {adminTab === 'english' && <AdminEnglishTab />}
+          {adminTab === 'english' && <EnglishModules><AdminEnglishTab /></EnglishModules>}
           {adminTab === 'orders' && (
             <AdminOrdersTab courses={courses} prefillEmail={prefillGrantEmail} />
           )}

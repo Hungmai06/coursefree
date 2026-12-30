@@ -2,6 +2,8 @@ services:
   coursefree-backend:
     build:
       context: ./Backend
+      args:
+        DB_PROVIDER: ${DB_PROVIDER:-sqlite}
       dockerfile: Dockerfile
     container_name: coursefree_backend
     restart: unless-stopped

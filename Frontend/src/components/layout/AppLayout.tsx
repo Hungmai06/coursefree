@@ -20,7 +20,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         <Suspense fallback={<div className="w-56 bg-white border-r border-slate-200" />}>
           <Sidebar />
         </Suspense>
-        <main className="flex-1 min-w-0 overflow-y-auto">{children}</main>
+        <main className={pathname.startsWith('/hoc-tieng-anh/ngu-phap') ? 'flex-1 min-w-0' : 'flex-1 min-w-0 overflow-y-auto'}>
+          {children}
+        </main>
       </div>
     </div>
   );

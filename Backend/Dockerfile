@@ -6,14 +6,15 @@ WORKDIR /app
 RUN apk add --no-cache openssl libc6-compat libwebp-tools
 
 COPY package*.json ./
-RUN npm ci --omit=dev && npm install --no-save prisma@5.22.0
+RUN npm ci
 
 COPY prisma ./prisma
-RUN npx prisma generate
+ARG DB_PROVIDER=sqlite
+ENV DB_PROVIDER=$DB_PROVIDER
 
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm install -D --no-save typescript @types/node && npm run build && npm uninstall --no-save typescript @types/node
+RUN if [ "$DB_PROVIDER" = "mysql" ]; then npm run build:mysql; else npm run build; fi
 
 RUN mkdir -p /app/uploads/courses
 
@@ -21,4 +22,4 @@ ENV NODE_ENV=production
 ENV UPLOADS_DIR=/app/uploads
 
 EXPOSE 5000
-CMD ["sh", "-c", "npx prisma db push --skip-generate && npm start"]
+CMD ["sh", "-c", "if [ \"$DB_PROVIDER\" = mysql ]; then exec npm start; else npx prisma db push --skip-generate && exec npm start; fi"]
