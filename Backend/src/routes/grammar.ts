@@ -30,6 +30,12 @@ function route(fn: Handler) {
       .catch((err) => {
         if (err instanceof Invalid) return res.status(400).json({ error: err.message });
         console.error('Grammar:', err);
+        if (err?.code === 'P1008') {
+          const importing = req.params.action === 'import' && req.body?.action === 'commit';
+          return res.status(503).json({ error: importing
+            ? 'Cơ sở dữ liệu phản hồi quá chậm (P1008). Hãy kiểm tra danh sách chuyên đề trước khi nhập lại.'
+            : 'Cơ sở dữ liệu đang bận. Vui lòng thử lại sau ít giây.' });
+        }
         if (req.authUser?.role === 'admin' && req.path.startsWith('/admin/')) {
           const code = err?.code || err?.errorCode;
           if (req.params.action === 'import' && req.body?.action === 'commit') {

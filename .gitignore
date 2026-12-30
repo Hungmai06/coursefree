@@ -18,6 +18,8 @@ dist/
 # Database & dữ liệu cục bộ
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 Backend/community-settings.json
 
 # Logs / OS

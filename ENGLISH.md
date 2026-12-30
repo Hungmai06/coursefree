@@ -17,6 +17,12 @@ Thư mục `.local-mysql` chứa dữ liệu, nhật ký và thông tin kết n�
 
 Nếu website đang dùng SQLite, đổi chuỗi kết nối sẽ không chuyển dữ liệu cũ sang MySQL. Giữ mặc định SQLite để nâng cấp tại chỗ hoặc thực hiện một đợt chuyển dữ liệu có kiểm chứng riêng. Với môi trường SQLite thử nghiệm mới, chạy `npm run build` và `npm run db:push` trong Backend. Kiểm tra đề xuất thay đổi schema trước khi áp dụng cho dữ liệu cũ.
 
+### Đọc dữ liệu khi nhập V9 trên SQLite
+
+Backend bật chế độ WAL khi khởi động để các lượt đọc vẫn thấy dữ liệu đã lưu trong lúc nhập. Dùng ổ đĩa cục bộ và giữ nguyên thư mục `Backend/prisma` được gắn vào container. Khi ứng dụng đang chạy, dùng lệnh `.backup` của SQLite để sao lưu cơ sở dữ liệu. Chỉ sao chép `dev.db` có thể bỏ sót giao dịch trong `dev.db-wal`. Không xóa các tệp `-wal` và `-shm` bằng tay.
+
+Nếu gặp P1008 khi tải trang, đợi giao dịch hoàn tất rồi kiểm tra lại danh sách chuyên đề. Lỗi đọc quá thời gian chờ không cho biết lần ghi có thất bại hay không.
+
 ### Khi Prisma báo P2021 với bảng English trên SQLite
 
 Nếu SQLite đã có bảng `User` nhưng thiếu bảng Lấy gốc như `EnglishLesson` hoặc `EnglishExamAttempt`, sao lưu database rồi chạy `npm run db:english:sqlite` trong Backend. Lệnh chỉ bổ sung các bảng và chỉ mục còn thiếu của Lấy gốc, có thể chạy lại. Kiểm tra `/api/english/roadmap` và thống kê trong quản trị.

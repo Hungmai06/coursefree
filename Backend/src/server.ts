@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import { OAuth2Client } from 'google-auth-library';
-import { prisma } from './lib/prisma';
+import { prepareDatabase, prisma } from './lib/prisma';
 import { buildHierarchyTree, flattenHierarchy } from './lib/tree';
 import {
   ADMIN_EMAIL,
@@ -1102,6 +1102,14 @@ app.post('/api/progress', requireAuth, async (req: AuthedRequest, res: Response)
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`CourseFree Minimal Backend running at http://localhost:${PORT}`);
-});
+async function start() {
+  try {
+    await prepareDatabase();
+  } catch (error) {
+    console.warn('SQLite WAL unavailable. Continuing with the current journal mode.', error);
+  }
+  app.listen(PORT, () => {
+    console.log(`CourseFree Minimal Backend running at http://localhost:${PORT}`);
+  });
+}
+void start();

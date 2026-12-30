@@ -4,7 +4,7 @@ import path from 'node:path';
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import type { Prisma } from '@prisma/client';
-import { prisma } from '../lib/prisma';
+import { databaseProvider, prisma } from '../lib/prisma';
 import { check, digest, examQuestion, visibleSet } from './content';
 import type { Plan } from './import';
 
@@ -36,14 +36,12 @@ export async function previewReplacement(plan: Plan) {
 }
 
 async function checkStorage(tx: Tx) {
-  // Prisma 5 selects the provider at generation time. DATABASE_URL can point to a different local DB.
-  const provider = Reflect.get(prisma, '_activeProvider');
-  if (provider === 'sqlite') {
+  if (databaseProvider === 'sqlite') {
     const [settings] = await tx.$queryRaw<{ foreign_keys: bigint }[]>`PRAGMA foreign_keys`;
     check(Number(settings?.foreign_keys) === 1, 'Cần bật kiểm tra khóa ngoại SQLite trước khi thay thế.');
     return;
   }
-  check(provider === 'mysql', 'Không xác định được loại cơ sở dữ liệu để thay thế nội dung.');
+  check(databaseProvider === 'mysql', 'Không xác định được loại cơ sở dữ liệu để thay thế nội dung.');
   const engines = await tx.$queryRaw<{ engine: string }[]>`SELECT ENGINE AS engine FROM information_schema.tables
     WHERE table_schema = DATABASE() AND LOWER(table_name) IN ('grammartopic','grammarlesson','grammarsource',
     'grammarrevision','grammarquestion','grammarset','grammaritem','grammarprogress','grammarreview','grammarattempt')`;
