@@ -35,13 +35,25 @@ export async function previewReplacement(plan: Plan) {
   return report(plan, await current(prisma));
 }
 
-// The Grammar* tables belong exclusively to english-grammar-22. No user or English* table is written.
-async function snapshot(tx: Tx) {
+async function checkStorage(tx: Tx) {
+  // Prisma 5 selects the provider at generation time. DATABASE_URL can point to a different local DB.
+  const provider = Reflect.get(prisma, '_activeProvider');
+  if (provider === 'sqlite') {
+    const [settings] = await tx.$queryRaw<{ foreign_keys: bigint }[]>`PRAGMA foreign_keys`;
+    check(Number(settings?.foreign_keys) === 1, 'Cần bật kiểm tra khóa ngoại SQLite trước khi thay thế.');
+    return;
+  }
+  check(provider === 'mysql', 'Không xác định được loại cơ sở dữ liệu để thay thế nội dung.');
   const engines = await tx.$queryRaw<{ engine: string }[]>`SELECT ENGINE AS engine FROM information_schema.tables
     WHERE table_schema = DATABASE() AND LOWER(table_name) IN ('grammartopic','grammarlesson','grammarsource',
     'grammarrevision','grammarquestion','grammarset','grammaritem','grammarprogress','grammarreview','grammarattempt')`;
   check(engines.length === tables.length && engines.every(r => r.engine === 'InnoDB'),
     'Thay thế nội dung cần đủ bảng MySQL InnoDB.');
+}
+
+// The Grammar* tables belong exclusively to english-grammar-22. No user or English* table is written.
+async function snapshot(tx: Tx) {
+  await checkStorage(tx);
   const rows = {} as Rows;
   for (const name of tables) rows[name] = await (tx[name] as any).findMany();
   const dir = path.resolve(__dirname, '../../prisma/grammar-backups');

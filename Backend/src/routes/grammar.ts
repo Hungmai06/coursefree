@@ -32,6 +32,17 @@ function route(fn: Handler) {
         console.error('Grammar:', err);
         if (req.authUser?.role === 'admin' && req.path.startsWith('/admin/')) {
           const code = err?.code || err?.errorCode;
+          if (req.params.action === 'import' && req.body?.action === 'commit') {
+            if (['EACCES', 'EPERM', 'EROFS'].includes(code)) {
+              return res.status(500).json({ error: 'Không ghi được bản sao lưu. Kiểm tra quyền ghi thư mục Backend/prisma/grammar-backups.' });
+            }
+            if (code === 'ENOSPC') {
+              return res.status(507).json({ error: 'Máy chủ không đủ dung lượng để sao lưu dữ liệu ngữ pháp.' });
+            }
+            if (code === 'P2010') {
+              return res.status(500).json({ error: 'Không kiểm tra được cơ sở dữ liệu trước khi sao lưu (P2010). Kiểm tra cấu hình SQLite hoặc MySQL và nhật ký backend.' });
+            }
+          }
           if (code === 'P2021' || code === 'P2022') {
             return res.status(503).json({
               error:

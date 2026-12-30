@@ -31,7 +31,7 @@ Nếu database SQLite của website đã có bảng `User`, chạy `npm run db:g
 
 Trong **Quản trị → Học tiếng Anh → 22 chuyên đề ngữ pháp → Nhập và duyệt**, chọn tệp **Ngu_phap_22_chuyen_de_ALL_IN_ONE_V9.json** (tối đa 64 MB). Các phần tải lên và yêu cầu xác nhận cần đi tới cùng tiến trình backend. Xem số lượng trước khi nhấn **Xác nhận sao lưu và thay thế 22 chuyên đề**.
 
-Máy chủ kiểm tra schema, ID khóa học, phạm vi bài, liên kết, thứ tự và bảng đáp án. Trong một giao dịch MySQL InnoDB, máy chủ ghi bản sao đầy đủ 10 bảng Grammar vào thư mục riêng **Backend/prisma/grammar-backups** và đọc lại để kiểm chứng trước khi xóa. Thư mục này chứa lịch sử người dùng, cần giới hạn quyền truy cập và lưu bền vững ngoài thư mục công khai. Nếu giao dịch lỗi, MySQL hoàn tác thay đổi. Các bảng tài khoản, đăng ký và Lấy gốc giữ nguyên.
+Máy chủ kiểm tra schema, ID khóa học, phạm vi bài, liên kết, thứ tự và bảng đáp án. Trong một giao dịch, máy chủ kiểm tra khóa ngoại trên SQLite hoặc kiểm tra đủ 10 bảng InnoDB trên MySQL. Máy chủ ghi bản sao đầy đủ 10 bảng Grammar vào thư mục riêng **Backend/prisma/grammar-backups** và đọc lại để kiểm chứng trước khi xóa. Thư mục này chứa lịch sử người dùng, cần giới hạn quyền truy cập và lưu bền vững ngoài thư mục công khai. Nếu giao dịch lỗi, cơ sở dữ liệu hoàn tác thay đổi. Các bảng tài khoản, đăng ký và Lấy gốc giữ nguyên.
 
 Mỗi lần nhập sẽ thay toàn bộ dữ liệu, kể cả ID đã có. V9 gồm 22 chuyên đề, 56 bài, 92 bộ luyện, 212 đề thi, 4.467 câu hỏi có đáp án hiển thị, 330 nguồn và 5.073 liên kết câu. Tổng thông báo là 10.252 bản ghi, không tính phiên bản nội bộ và lịch sử. Các ID trùng nội dung vẫn được lưu riêng. Các lượt thi giữ phiên bản câu hỏi lúc bắt đầu. Tiến độ và sổ ôn được nối lại theo ID tương thích. Bản sao giữ cả lịch sử không còn liên kết. Lượt thi đang làm thiếu ID tương thích sẽ khiến giao dịch dừng an toàn.
 
@@ -63,6 +63,10 @@ Sau khi nộp, học viên xem phân tích theo analysisSteps, dấu hiệu tron
 Sau khi trả lời lúc luyện tập hoặc nộp bài thi, máy chủ trả về đáp án, lời giải và câu hoàn chỉnh nếu có. Lời giải lấy từ solutionFeedback, dự phòng bằng question.explanation và answer.explanation. Trắc nghiệm dùng optionFeedback theo ID. Câu điền từ so khớp knownMistakes sau khi chuẩn hóa như khi chấm. Với lỗi chưa có trong danh sách, học viên xem giải thích ngữ pháp chung. Công thức và ví dụ lỗi thường gặp được lấy từ phần lý thuyết phù hợp với quy tắc của câu. Không gọi dịch vụ AI khi làm bài.
 
 Khi mở lịch sử cũ, hệ thống chỉ bổ sung phản hồi từ phiên bản mới nếu nội dung câu, lựa chọn và khóa đáp án khớp. Điểm và đáp án của lượt thi cũ được giữ nguyên.
+
+## Kiểm thử nhập V9 trên SQLite
+
+Trong Backend, dùng Node 22.13+ và Prisma Client được tạo từ `prisma/schema.prisma`, chạy `node --require tsx/cjs tests/grammar-v9-sqlite.cjs`. Bài kiểm thử dùng SQLite tạm để nhập tệp V9, kiểm tra bản sao lưu, tiến độ học và khóa ngoại.
 
 ## Kiểm thử MySQL
 
