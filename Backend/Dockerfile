@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
@@ -6,7 +6,13 @@ WORKDIR /app
 RUN apk add --no-cache openssl libc6-compat libwebp-tools
 
 COPY package*.json ./
-RUN npm ci
+# Reuse completed downloads if the registry connection drops mid-install.
+RUN --mount=type=cache,target=/root/.npm \
+    for attempt in 1 2 3; do \
+      npm ci --prefer-offline --no-audit --no-fund --maxsockets=5 && break; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep $((attempt * 5)); \
+    done
 
 COPY prisma ./prisma
 ARG DB_PROVIDER=sqlite
